@@ -98,7 +98,7 @@ pub fn read_dir(path: &Path, device: u64, buffer: &mut [u8], each: &mut dyn FnMu
             | ATTR_CMN_FLAGS
             | ATTR_CMN_FILEID,
         fileattr: ATTR_FILE_LINKCOUNT | ATTR_FILE_ALLOCSIZE,
-        forkattr: ATTR_CMNEXT_EXT_FLAGS,
+        forkattr: if var("NOEXT") { 0 } else { ATTR_CMNEXT_EXT_FLAGS },
         ..Default::default()
     };
 
@@ -111,7 +111,7 @@ pub fn read_dir(path: &Path, device: u64, buffer: &mut [u8], each: &mut dyn FnMu
                 (&raw mut list).cast(),
                 buffer.as_mut_ptr().cast(),
                 buffer.len(),
-                FSOPT_ATTR_CMN_EXTENDED as u64,
+                if var("NOEXT") { 0 } else { FSOPT_ATTR_CMN_EXTENDED as u64 },
             )
         };
         match n {
@@ -212,7 +212,7 @@ fn parse<'a>(record: &'a [u8], device: u64, dir: &OwnedFd) -> Option<Entry<'a>> 
 
     // Menanyakan bagian yang tidak dipakai bersama butuh satu panggilan lagi, jadi hanya
     // untuk berkas besar yang memang punya salinan APFS.
-    let shared = if ext_flags & EF_MAY_SHARE_BLOCKS != 0 && kind == Kind::File && size >= BIG_FILE {
+    let shared = if !var("NOPRIV") && ext_flags & EF_MAY_SHARE_BLOCKS != 0 && kind == Kind::File && size >= BIG_FILE {
         private_size(dir, name).map_or(0, |private| size.saturating_sub(private))
     } else {
         0
@@ -237,4 +237,11 @@ fn private_size(dir: &OwnedFd, name: &[u8]) -> Option<u64> {
         )
     };
     (result == 0).then(|| u64::from_ne_bytes(buffer[4..].try_into().unwrap()))
+}
+
+fn var(name: &'static str) -> bool {
+    use std::sync::OnceLock;
+    static A: OnceLock<bool> = OnceLock::new();
+    static B: OnceLock<bool> = OnceLock::new();
+    if name == "NOEXT" { *A.get_or_init(|| std::env::var_os("NOEXT").is_some()) } else { *B.get_or_init(|| std::env::var_os("NOPRIV").is_some()) }
 }

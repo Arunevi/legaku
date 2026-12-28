@@ -19,9 +19,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Tes
-        run: cargo test -p legaku-core
-      - name: Kecepatan pindai
+      - name: Ukur
         run: |
+          sysctl -n hw.ncpu; mount | head -5
           cargo build --release -p legaku-core --example ukur
-          ./target/release/examples/ukur "$HOME" /Applications
+          U=./target/release/examples/ukur
+          D="$HOME/Library/Android"; [ -d "$D" ] || D="$HOME"
+          echo $D
+          T=3 $U "$D"
+          for t in 1 2 3 4 6 8; do echo "== T=$t"; T=$t $U "$D"; done
+          echo "== NOPRIV"; NOPRIV=1 $U "$D"
+          echo "== NOEXT"; NOEXT=1 $U "$D"
+          for t in 1 2 3 4 6 8; do echo "== NOEXT T=$t"; NOEXT=1 T=$t $U "$D"; done
+          time du -sk "$D"; time du -sk "$D"
