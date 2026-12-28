@@ -46,7 +46,7 @@ Hasil pindai terakhir juga disimpan, jadi saat dibuka lagi angkanya langsung tam
 ## Windows
 
 - **Memindai** memakai `NtOpenFile` relatif ke folder induknya dan `GetFileInformationByHandleEx`, yang memberi nama, ukuran di disk, dan nomor berkas sekaligus. Junction dan symlink tidak diikuti.
-- **Memindahkan** memakai `IFileOperation`. Kalau Windows bermaksud menghapus permanen, misalnya karena Recycle Bin dimatikan atau berkasnya terlalu besar, pemindahannya dibatalkan sebelum terjadi.
+- **Memindahkan** memakai `IFileOperation`. Windows menghapus permanen kalau Recycle Bin dimatikan atau barangnya melebihi jatahnya, dan membuang isi lama kalau jatahnya habis. Karena itu Legaku menghitung sendiri ruangnya dan menolak lebih dulu, lalu menyuruh pengguna mengosongkan atau memperbesar Recycle Bin.
 - **Mencopot** menjalankan pencopot resmi milik aplikasinya. Setelah itu barulah sisa datanya ditawarkan untuk dipindahkan. Aplikasi dari Microsoft Store dicopot lewat Pengaturan.
 - **OneDrive** dan layanan awan lain hanya bisa dilihat ukurannya, tidak bisa dipindahkan dari Legaku.
 

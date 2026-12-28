@@ -236,10 +236,19 @@ fn yang_terlalu_besar_tidak_hilang() {
     let targets = [file, folder];
     let results = with_bin(&h, 0, 5, || targets.iter().map(|t| put(&h, t)).collect::<Vec<_>>());
     for (t, r) in targets.iter().zip(results) {
-        println!("{} -> {r:?}", t.path.display());
-        let place = r.unwrap_or_else(|_| t.path.clone());
-        assert!(place.exists(), "{} hilang", t.path.display());
+        let e = r.expect_err("seharusnya ditolak");
+        assert!(e.contains("ruang Recycle Bin tidak cukup"), "{e}");
+        assert!(t.path.exists(), "{} hilang", t.path.display());
     }
+    assert_eq!(fs::metadata(&targets[0].path).unwrap().len(), 40 * MB);
+    assert_eq!(fs::read_dir(&targets[1].path).unwrap().count(), 2);
+
+    // Yang kedua muat sendirian, tetapi Windows akan membuang yang pertama supaya cukup.
+    let [first, second] = ["satu", "dua"].map(|n| target_now(&h.file(&format!("Downloads/{n}.bin"), 30 * MB, 1)));
+    let first = with_bin(&h, 0, 50_000, || put(&h, &first)).unwrap();
+    let e = with_bin(&h, 0, 40, || put(&h, &second)).expect_err("seharusnya ditolak");
+    assert!(e.contains("ruang Recycle Bin tidak cukup"), "{e}");
+    assert!(first.exists() && second.path.exists());
 }
 
 fn put(h: &Home, target: &Target) -> Result<PathBuf, String> {
