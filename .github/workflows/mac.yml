@@ -53,8 +53,9 @@ jobs:
           path: dist/*.dmg
       - name: Buka dan ambil gambarnya dengan data contoh
         run: ./scripts/gambar.sh docs/gambar
+      # Hanya kalau diminta lewat pesan commit, supaya riwayat repo tidak penuh dengan gambar.
       - name: Simpan gambar untuk README
-        if: startsWith(github.ref, 'refs/heads/dev/')
+        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

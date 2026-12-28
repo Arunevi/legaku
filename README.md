@@ -2,6 +2,11 @@
 
 Aplikasi Mac untuk melihat apa yang memenuhi penyimpanan, lengkap dengan saran apa yang aman dihapus dan alasannya.
 
+<p>
+  <img src="docs/gambar/terang-ringkasan.png" width="49%" alt="Layar Ringkasan">
+  <img src="docs/gambar/gelap-jelajahi.png" width="49%" alt="Layar Jelajahi">
+</p>
+
 - **Ringkasan:** sisa ruang dan apa yang memakainya.
 - **Bersihkan:** saran dalam tiga golongan, yaitu aman dihapus, perlu dilihat, dan diurus lewat aplikasinya.
 - **Jelajahi:** peta ukuran semua folder.
