@@ -25,10 +25,15 @@ jobs:
         run: |
           cargo build --release -p legaku-core --example ukur
           ./target/release/examples/ukur "$HOME"
+      - name: Saran di Mac sungguhan (hanya membaca)
+        run: cargo run --release -p legaku-core --example saran
 
   aplikasi:
     name: Rakit aplikasi
     runs-on: macos-15
+    # Hanya untuk menyimpan gambar tampilan ke cabang yang sedang dikerjakan.
+    permissions:
+      contents: write
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -46,23 +51,14 @@ jobs:
         with:
           name: Legaku-dmg
           path: dist/*.dmg
-      - name: Buka dengan data contoh
+      - name: Buka dan ambil gambarnya dengan data contoh
+        run: ./scripts/gambar.sh docs/gambar
+      - name: Simpan gambar untuk README
+        if: startsWith(github.ref, 'refs/heads/dev/')
         run: |
-          mkdir -p gambar
-          export LEGAKU_CONTOH="$RUNNER_TEMP/contoh" LEGAKU_PERSEN=20
-          for warna in terang gelap; do
-            for layar in ringkasan bersihkan jelajahi riwayat; do
-              LEGAKU_WARNA=$warna LEGAKU_LAYAR=$layar dist/Legaku.app/Contents/MacOS/legaku > "gambar/$warna-$layar.log" 2>&1 &
-              pid=$!
-              sleep 7
-              kill -0 $pid
-              ps -o rss=,time= -p $pid | tee "gambar/$warna-$layar.txt"
-              screencapture -x "gambar/$warna-$layar.png"
-              kill $pid; wait $pid || true
-            done
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: gambar
-          path: gambar
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/gambar
+          git diff --cached --quiet && exit 0
+          git commit -m "Perbarui gambar tampilan"
+          git push
