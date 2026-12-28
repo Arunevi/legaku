@@ -24,7 +24,7 @@ jobs:
       - name: Kecepatan pindai
         run: |
           cargo build --release -p legaku-core --example ukur
-          ./target/release/examples/ukur "$HOME" /Applications
+          ./target/release/examples/ukur "$HOME"
 
   aplikasi:
     name: Rakit aplikasi

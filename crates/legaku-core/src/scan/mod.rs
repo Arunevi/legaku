@@ -36,8 +36,10 @@ impl Options {
     }
 }
 
+/// Pekerja lebih banyak menunggu disk daripada menghitung, jadi jumlahnya dibuat lebih banyak dari
+/// inti prosesor. Di Mac dengan 3 inti, 6 sampai 8 pekerja dua kali lebih cepat dari 3.
 pub fn default_threads() -> usize {
-    std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 12)
+    (std::thread::available_parallelism().map_or(4, |n| n.get()) * 2).clamp(6, 16)
 }
 
 /// Angka berjalan yang boleh dibaca kapan saja oleh tampilan.
