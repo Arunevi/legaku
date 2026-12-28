@@ -34,6 +34,8 @@ pub fn list(tree: &Tree, guard: &Guard) -> Vec<App> {
     for app in &mut apps {
         if app.name.eq_ignore_ascii_case("Legaku") {
             app.allowed = Err(Refusal::SystemApp);
+        } else if is_component(&app.name) {
+            app.allowed = Err(Refusal::Component);
         } else {
             app.leftovers = leftovers(tree, guard.home(), app);
         }
@@ -70,6 +72,13 @@ fn read(tree: &Tree, key: &Key) -> Option<App> {
         uninstaller: Some(uninstaller),
         icon: text("DisplayIcon").map(|i| PathBuf::from(i.rsplit_once(',').map_or(&*i, |(p, _)| p).trim_matches('"'))),
     })
+}
+
+/// Komponen yang membuat aplikasi lain berhenti jalan kalau dicopot.
+fn is_component(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with("microsoft")
+        && ["redistributable", "webview2", "windows desktop runtime", ".net runtime", "windowsappruntime"].iter().any(|c| name.contains(c))
 }
 
 /// "Mozilla Firefox (x64 en-US)" menjadi "Mozilla Firefox".
@@ -176,10 +185,9 @@ fn split_command(command: &str) -> Option<(String, String)> {
     if lower.starts_with("msiexec") {
         let arguments = command.split_once(' ').map_or("", |(_, a)| a).trim();
         // "/I" membuka pilihan ubah atau perbaiki; "/X" langsung mencopot.
-        let arguments = if arguments[..arguments.len().min(2)].eq_ignore_ascii_case("/i") {
-            format!("/X{}", &arguments[2..])
-        } else {
-            arguments.into()
+        let arguments = match arguments.get(..2) {
+            Some(head) if head.eq_ignore_ascii_case("/i") => format!("/X{}", &arguments[2..]),
+            _ => arguments.into(),
         };
         return Some(("msiexec.exe".into(), arguments));
     }
@@ -204,6 +212,14 @@ mod tests {
         assert_eq!(plain_name("Git version 2.51.0"), "Git");
         assert_eq!(plain_name("7-Zip 25.01 (x64)"), "7-Zip");
         assert_eq!(plain_name("Office 2024"), "Office 2024");
+    }
+
+    #[test]
+    fn komponen_bersama() {
+        assert!(is_component("Microsoft Visual C++ 2022 X64 Redistributable"));
+        assert!(is_component("Microsoft Edge WebView2 Runtime"));
+        assert!(!is_component("Microsoft Visual Studio Code"));
+        assert!(!is_component("Mozilla Firefox"));
     }
 
     #[test]

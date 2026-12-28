@@ -46,6 +46,7 @@ jobs:
       - name: Cocokkan versi
         run: ./scripts/cocokkan-versi.sh "$TAG"
       - name: Tes
+        shell: pwsh
         run: cargo test -p legaku-core
       - name: Rakit
         run: ./scripts/rakit-windows.sh

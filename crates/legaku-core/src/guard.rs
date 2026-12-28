@@ -58,6 +58,8 @@ pub enum Refusal {
     SystemApp,
     /// Aplikasi lain yang masih terpasang memakai data yang sama.
     SharedData,
+    /// Komponen yang dipakai bersama banyak aplikasi, misalnya Visual C++ Redistributable.
+    Component,
     /// Salinan yang mau disimpan ternyata tidak ada, berubah, atau isinya tidak sama persis.
     NoCopy,
 }
@@ -83,6 +85,7 @@ impl fmt::Display for Refusal {
             Self::InUse(app) => return write!(f, "{app} sedang terbuka. Tutup dulu aplikasinya."),
             Self::SystemApp => "Ini aplikasi bawaan {sistem}, jadi tidak bisa dicopot dari sini.",
             Self::SharedData => "Aplikasi lain yang masih terpasang memakai data yang sama.",
+            Self::Component => "Dipakai bersama oleh banyak aplikasi lain, jadi sebaiknya tetap terpasang.",
             Self::NoCopy => "Salinan yang mau disimpan sudah berubah atau isinya tidak sama persis, jadi yang ini dibiarkan.",
         }))
     }

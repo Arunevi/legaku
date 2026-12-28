@@ -93,16 +93,17 @@ impl Legaku {
                 .items_center()
                 .justify_between()
                 .gap(px(20.))
-                .child(note(
+                .child(div().flex_1().min_w_0().child(note(
                     format!(
                         "{} kelompok{place} memakan {} lebih banyak dari yang perlu. Yang bertanda Disimpan tidak akan dipindahkan.",
                         fmt::count(groups.len() as u64),
                         fmt::bytes(extra)
                     ),
                     &t,
-                ))
+                )))
                 .child(
                     button("semua-salinan", if picked { "Lepas semua" } else { "Centang semua salinan" }, None, Look::Quiet, true, &t)
+                        .flex_none()
                         .on_click(cx.listener(|this, _, _, cx| this.pick_all_copies(cx))),
                 ),
         )

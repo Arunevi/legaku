@@ -5,6 +5,7 @@ use crate::theme::Theme;
 use crate::ui::{Look, button, card, heading, icon, note, page, tile};
 use gpui::{prelude::*, *};
 use legaku_core::apps::App as Installed;
+use legaku_core::guard::Refusal;
 use legaku_core::words;
 use legaku_core::{fmt, system};
 
@@ -57,6 +58,10 @@ impl Legaku {
             _ => app.publisher.clone().unwrap_or_else(|| "Belum pernah tercatat dibuka".into()),
         };
         let allowed = app.allowed.is_ok();
+        let when = match &app.allowed {
+            Err(Refusal::Component) => "Dipakai bersama aplikasi lain".into(),
+            _ => when,
+        };
         let row = div()
             .id(("aplikasi", i))
             .h(px(56.))
