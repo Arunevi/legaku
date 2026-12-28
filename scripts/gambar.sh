@@ -13,10 +13,21 @@ for warna in terang gelap; do
   for layar in ringkasan bersihkan jelajahi; do
     LEGAKU_WARNA=$warna LEGAKU_LAYAR=$layar dist/Legaku.app/Contents/MacOS/legaku 2>"$kerja/$warna-$layar.log" &
     pid=$!
-    sleep 6
+    # Pertama kali dibuka, folder contohnya dibuat dulu, jadi tunggu sampai jendelanya muncul.
+    jendela=""
+    for _ in $(seq 1 120); do
+      jendela=$("$kerja/jendela" $pid 2>/dev/null) && break
+      sleep 0.5
+    done
+    sleep 4
     echo "$warna $layar: $(ps -o rss=,time= -p $pid)"
     cat "$kerja/$warna-$layar.log"
-    screencapture -x -o -l "$("$kerja/jendela" $pid)" "$hasil/$warna-$layar.png"
+    if [ -z "$jendela" ]; then
+      echo "Jendela tidak muncul."
+      sample $pid 1 -mayDie 2>/dev/null | head -40 || true
+      exit 1
+    fi
+    screencapture -x -o -l "$jendela" "$hasil/$warna-$layar.png"
     kill $pid
     wait $pid 2>/dev/null || true
   done
