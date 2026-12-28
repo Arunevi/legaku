@@ -1,0 +1,27 @@
+name: Mac
+
+on:
+  push:
+    branches: [main, "dev/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mesin:
+    name: Tes mesin
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tes
+        run: cargo test -p legaku-core
+      - name: Kecepatan pindai
+        run: |
+          cargo build --release -p legaku-core --example ukur
+          ./target/release/examples/ukur "$HOME" /Applications
