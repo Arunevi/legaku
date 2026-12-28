@@ -29,14 +29,9 @@ for _ in 1 2 3; do
   echo "versi ini"; "$baru" "$folder"
 done
 echo "== cache kosong, bergantian ($kecil)"
-for pekerja in 0 4 8 16 32 0; do
+for _ in 1 2; do
   dinginkan
-  if [ $pekerja = 0 ]; then
-    echo "pembanding"; PUTARAN=1 folder=$kecil banding
-  else
-    "$baru" --putaran 1 --pekerja $pekerja "$kecil"
-  fi
+  echo "pembanding"; PUTARAN=1 folder=$kecil banding
+  dinginkan
+  echo "versi ini"; "$baru" --putaran 1 "$kecil"
 done
-echo "== cache terisi, pilihan lain"
-for buffer in 32 64 256; do "$baru" --putaran 4 --buffer $buffer "$folder"; done
-for pekerja in 2 3 4 6 8 16; do "$baru" --putaran 4 --pekerja $pekerja "$folder"; done
