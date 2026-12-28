@@ -1,7 +1,7 @@
 name: Periksa
 
 # Setiap dorongan dites di Mac dan Windows sungguhan. Tambahan yang hanya jalan kalau diminta lewat
-# pesan commit: [ukur] membandingkan kecepatan, [gambar] menyimpan gambar tampilan ke docs/gambar.
+# pesan commit: [ukur] atau [ukur mac] membandingkan kecepatan, [gambar] menyimpan gambar tampilan ke docs/gambar.
 on:
   push:
     branches: [main, "dev/**"]
@@ -52,7 +52,7 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
         run: ./scripts/simpan-gambar.sh Mac
       - name: Ukur kecepatan
-        if: contains(github.event.head_commit.message, '[ukur]')
+        if: contains(github.event.head_commit.message, '[ukur]') || contains(github.event.head_commit.message, '[ukur mac]')
         run: ./scripts/ukur.sh
 
   mesin-windows:

@@ -38,10 +38,10 @@ foreach ($satu in $daftar) {
   Start-Sleep -Milliseconds 700
   $k = New-Object Jendela+Kotak
   [Jendela]::DwmGetWindowAttribute($h, 9, [ref]$k, 16) | Out-Null
-  $w = $k.Kanan - $k.Kiri; $t = $k.Bawah - $k.Atas
+  $w = $k.Kanan - $k.Kiri - 2; $t = $k.Bawah - $k.Atas - 2
   $gambar = New-Object System.Drawing.Bitmap $w, $t
   $g = [System.Drawing.Graphics]::FromImage($gambar)
-  $g.CopyFromScreen($k.Kiri, $k.Atas, 0, 0, $gambar.Size)
+  $g.CopyFromScreen($k.Kiri + 1, $k.Atas + 1, 0, 0, $gambar.Size)
   $nama = "windows-$($satu[0])-$($satu[1].ToLower().Replace(' ', '-')).png"
   $gambar.Save((Join-Path $Hasil $nama))
   $proses.Refresh()
