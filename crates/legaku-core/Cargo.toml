@@ -1,0 +1,21 @@
+[package]
+name = "legaku-core"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Mesin Legaku: pemindai, aturan rekomendasi, dan penghapusan aman"
+
+[dependencies]
+crossbeam-deque = "0.8"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSURL", "NSString", "NSError", "NSArray", "NSDictionary", "NSValue"] }
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication"] }
+
+[dev-dependencies]
+tempfile = "3"

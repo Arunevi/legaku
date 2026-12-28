@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/legaku-core", "crates/legaku-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+repository = "https://github.com/Arunevi/legaku"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+# Pustaka gambar dan huruf terlalu lambat tanpa optimasi, jadi tetap dioptimasi saat pengembangan.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
