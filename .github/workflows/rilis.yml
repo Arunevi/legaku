@@ -1,0 +1,46 @@
+name: Rilis
+
+# Jalan saat tag versi didorong, misalnya v0.1.0. Catatannya diambil dari docs/rilis/<versi>.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    name: Rakit dan terbitkan untuk Mac
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cocokkan versi
+        run: |
+          versi=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "v$versi" = "$TAG"
+          test -f "docs/rilis/$versi.md"
+          echo "VERSI=$versi" >> "$GITHUB_ENV"
+      - name: Tes
+        run: cargo test -p legaku-core
+      - name: Rakit
+        run: ./scripts/rakit.sh
+      - name: Pasang dari dmg dan coba buka
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/Legaku-$VERSI.dmg"
+          ditto "$RUNNER_TEMP/dmg/Legaku.app" "$RUNNER_TEMP/Legaku.app"
+          hdiutil detach -quiet "$RUNNER_TEMP/dmg"
+          codesign --verify --strict "$RUNNER_TEMP/Legaku.app"
+          LEGAKU_CONTOH="$RUNNER_TEMP/contoh" LEGAKU_PERSEN=5 "$RUNNER_TEMP/Legaku.app/Contents/MacOS/legaku" &
+          pid=$!
+          sleep 15
+          kill -0 $pid
+          kill $pid
+      - name: Terbitkan
+        run: |
+          (cd dist && shasum -a 256 "Legaku-$VERSI.dmg" | tee "Legaku-$VERSI.dmg.sha256")
+          gh release create "$TAG" "dist/Legaku-$VERSI.dmg" "dist/Legaku-$VERSI.dmg.sha256" \
+            --verify-tag --title "Legaku $VERSI" --notes-file "docs/rilis/$VERSI.md"

@@ -1,9 +1,16 @@
 name: Mac
 
+# Cabang kerja dites lewat PR-nya, supaya tiap dorongan tidak memakai komputer Mac dua kali.
 on:
   push:
-    branches: [main, "dev/**"]
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      gambar:
+        description: Simpan gambar tampilan terbaru ke cabang ini
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,9 +60,9 @@ jobs:
           path: dist/*.dmg
       - name: Buka dan ambil gambarnya dengan data contoh
         run: ./scripts/gambar.sh docs/gambar
-      # Hanya kalau diminta lewat pesan commit, supaya riwayat repo tidak penuh dengan gambar.
+      # Hanya kalau diminta, supaya riwayat repo tidak penuh dengan gambar.
       - name: Simpan gambar untuk README
-        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
+        if: startsWith(github.ref, 'refs/heads/dev/') && inputs.gambar
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
