@@ -1,117 +1,20 @@
-name: Periksa
-
-# Setiap dorongan dites di Mac dan Windows sungguhan. Tambahan yang hanya jalan kalau diminta lewat
-# pesan commit: [ukur] atau [ukur mac] membandingkan kecepatan, [gambar] menyimpan gambar tampilan ke docs/gambar.
+name: Coba Mac lain
 on:
   push:
-    branches: [main, "dev/**"]
-  pull_request:
-
+    branches: [dev/coba-mac-lain]
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  mac:
-    name: Mac
-    # Cabang di repo ini sudah dites lewat dorongannya, jadi PR hanya untuk kiriman dari luar.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    runs-on: macos-15
-    timeout-minutes: 60
-    permissions:
-      contents: write
+  coba:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: mac-${{ hashFiles('Cargo.lock') }}
-          restore-keys: mac-
-      - name: Tes
-        run: cargo test -p legaku-core --no-fail-fast
-      - name: Coba semua mesinnya di komputer sungguhan (hanya membaca)
-        run: cargo run --release -p legaku-core --example saran
-      - name: Rakit
-        run: ./scripts/rakit.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Legaku-Mac
-          path: dist/*.dmg
-      - name: Pasang dari dmg dan coba buka
-        run: ./scripts/coba-dmg.sh dist/*.dmg
-      - name: Buka dan ambil gambarnya dengan data contoh
-        run: ./scripts/gambar.sh docs/gambar
-      - name: Simpan gambar
-        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
-        run: ./scripts/simpan-gambar.sh Mac
-
-  kecepatan-mac:
-    name: Kecepatan Mac
-    if: contains(github.event.head_commit.message, '[ukur]') || contains(github.event.head_commit.message, '[ukur mac]')
-    # Dipisah supaya bisa memakai antrean lain; komputer macos-15 di GitHub sering penuh.
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Ukur kecepatan
-        run: ./scripts/ukur.sh
-
-  mesin-windows:
-    name: Mesin Windows
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    runs-on: windows-2025
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # Git Bash menyalakan hak cadangan yang menembus kunci folder, padahal aplikasi biasa tidak punya.
-      - name: Tes
-        shell: pwsh
-        run: cargo test -p legaku-core --no-fail-fast -- --show-output
-      - name: Coba semua mesinnya di komputer sungguhan (hanya membaca)
-        run: cargo run --release -p legaku-core --example saran
-      - name: Ukur kecepatan
-        if: contains(github.event.head_commit.message, '[ukur]')
-        run: ./scripts/ukur.sh
-
-  aplikasi-windows:
-    name: Aplikasi Windows
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    runs-on: windows-2025
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: windows-${{ hashFiles('Cargo.lock') }}
-          restore-keys: windows-
-      - name: Rakit
-        run: ./scripts/rakit-windows.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Legaku-Windows
-          path: dist/*.exe
-      - name: Pasang, buka, lalu copot
-        shell: pwsh
-        run: ./scripts/coba-pemasang.ps1 (Get-Item dist/*.exe).FullName
-      - name: Ambil gambarnya dengan data contoh
-        shell: pwsh
-        run: ./scripts/gambar-windows.ps1 target/release/legaku.exe docs/gambar
-      - name: Simpan gambar
-        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
-        run: ./scripts/simpan-gambar.sh Windows
+      - run: xcodebuild -version; xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - run: cargo test -p legaku-core
+      - run: ./scripts/rakit.sh
+      - run: ./scripts/coba-dmg.sh dist/*.dmg
