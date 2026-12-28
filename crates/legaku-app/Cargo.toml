@@ -1,0 +1,17 @@
+[package]
+name = "legaku"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Legaku: melihat isi penyimpanan Mac dan menyarankan apa yang aman dihapus"
+
+[dependencies]
+legaku-core = { path = "../legaku-core" }
+anyhow = "1"
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+
+# Linux hanya untuk mencoba tampilannya saat pengembangan.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11"] }
