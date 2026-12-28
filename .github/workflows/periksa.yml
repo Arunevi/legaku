@@ -51,8 +51,18 @@ jobs:
       - name: Simpan gambar
         if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
         run: ./scripts/simpan-gambar.sh Mac
+
+  kecepatan-mac:
+    name: Kecepatan Mac
+    if: contains(github.event.head_commit.message, '[ukur]') || contains(github.event.head_commit.message, '[ukur mac]')
+    # Dipisah supaya bisa memakai antrean lain; komputer macos-15 di GitHub sering penuh.
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Ukur kecepatan
-        if: contains(github.event.head_commit.message, '[ukur]') || contains(github.event.head_commit.message, '[ukur mac]')
         run: ./scripts/ukur.sh
 
   mesin-windows:
