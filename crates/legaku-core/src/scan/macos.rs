@@ -67,26 +67,46 @@ unsafe extern "C" {
     fn setiopolicy_np(iotype: c_int, scope: c_int, policy: c_int) -> c_int;
 }
 
+/// Menyiapkan proses ini sebelum memindai.
+pub fn prepare() {
+    never_download_from_icloud();
+    // Aplikasi berjendela hanya boleh membuka 256 berkas sekaligus; memindai butuh lebih.
+    // SAFETY: hanya membaca dan menaikkan batas proses ini sendiri.
+    unsafe {
+        let mut limit = std::mem::zeroed::<libc::rlimit>();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < 8192 {
+            limit.rlim_cur = limit.rlim_max.min(8192);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
+}
+
 /// Tanpa ini, membaca folder iCloud bisa membuat macOS mengunduh isinya.
-pub fn never_download_from_icloud() {
+fn never_download_from_icloud() {
     // SAFETY: hanya mengubah kebijakan proses ini sendiri.
     unsafe {
         setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, IOPOL_MATERIALIZE_DATALESS_FILES_OFF);
     }
 }
 
-pub fn read_dir(path: &Path, device: u64, buffer: &mut [u64], each: &mut dyn FnMut(Entry)) -> io::Result<()> {
-    let c_path = CString::new(path.as_os_str().as_bytes()).map_err(|_| io::ErrorKind::InvalidInput)?;
+/// Membuka folder dari induknya yang masih terbuka, atau dari alamat lengkapnya.
+pub fn open(path: &Path, parent: Option<&OwnedFd>) -> io::Result<OwnedFd> {
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: c_path diakhiri NUL; fd yang sah langsung dipegang OwnedFd.
-    let fd = unsafe {
-        let fd = libc::open(c_path.as_ptr(), flags);
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
+    let try_open = |at: c_int, name: &std::ffi::OsStr| {
+        let name = CString::new(name.as_bytes()).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: nama diakhiri NUL; fd yang sah langsung dipegang OwnedFd.
+        unsafe {
+            let fd = libc::openat(at, name.as_ptr(), flags);
+            if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(OwnedFd::from_raw_fd(fd)) }
         }
-        OwnedFd::from_raw_fd(fd)
     };
+    match (parent, path.file_name()) {
+        (Some(parent), Some(name)) => try_open(parent.as_raw_fd(), name),
+        _ => try_open(libc::AT_FDCWD, path.as_os_str()),
+    }
+}
 
+pub fn read_dir(fd: &OwnedFd, path: &Path, device: u64, buffer: &mut [u64], each: &mut dyn FnMut(Entry)) -> io::Result<()> {
     let mut list = AttrList {
         bitmapcount: ATTR_BIT_MAP_COUNT,
         commonattr: ATTR_CMN_RETURNED_ATTRS
@@ -129,7 +149,7 @@ pub fn read_dir(path: &Path, device: u64, buffer: &mut [u64], each: &mut dyn FnM
                     if length < 24 || length > rest.len() {
                         break;
                     }
-                    if let Some(entry) = parse(&rest[..length], device, &fd) {
+                    if let Some(entry) = parse(&rest[..length], device, fd) {
                         each(entry);
                     }
                     rest = &rest[length..];

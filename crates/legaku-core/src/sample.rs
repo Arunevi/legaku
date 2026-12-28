@@ -161,11 +161,16 @@ pub fn home(root: &Path, percent: u64) -> io::Result<()> {
         f.write_all(&[content; 64])?;
         f.set_modified(SystemTime::now() - Duration::from_secs(age * 86_400))?;
     }
-    for (name, id) in
-        [("Studio Video", "com.contoh.studiovideo"), ("Catatan Cepat", "com.contoh.catatan"), ("Peta Dunia", "com.contoh.petadunia")]
-    {
+    for (name, id, age) in [
+        ("Studio Video", "com.contoh.studiovideo", 240),
+        ("Catatan Cepat", "com.contoh.catatan", 3),
+        ("Peta Dunia", "com.contoh.petadunia", 400),
+    ] {
         if !cfg!(windows) {
-            app_info(&root.join("Applications").join(format!("{name}.app")), id, "2.1")?;
+            let bundle = root.join("Applications").join(format!("{name}.app"));
+            app_info(&bundle, id, "2.1")?;
+            let info = File::options().write(true).open(bundle.join("Contents/Info.plist"))?;
+            info.set_modified(SystemTime::now() - Duration::from_secs(age * 86_400))?;
         }
     }
     Ok(())
@@ -184,4 +189,32 @@ pub fn app_info(bundle: &Path, id: &str, version: &str) -> io::Result<()> {
 "#
     );
     fs::write(bundle.join("Contents/Info.plist"), text)
+}
+
+/// Jejak pemindaian buatan untuk dua bulan terakhir, supaya layar Bertambah ada isinya di mode contoh.
+pub fn trail(home: &Path, dir: &Path, now: i64) -> io::Result<()> {
+    use crate::growth::{Snapshot, Store};
+    use crate::scan::{Options, scan};
+    let tree = scan(&Options::new(home), &std::sync::Arc::default())?;
+    let store = Store::new(dir.to_owned());
+    // (hari lalu, bagian dari pertumbuhannya yang belum terjadi saat itu, dalam persen)
+    for (days, missing) in [(56, 100), (42, 92), (28, 80), (21, 66), (14, 55), (7, 38), (3, 18), (1, 6)] {
+        let mut s = Snapshot::take(&tree, now - days * 86_400, 0, false);
+        for (path, share) in [("Movies/Rekaman", 60), ("Videos/Rekaman", 60), ("Projects/mesin", 85), ("Documents/Keluarga", 70)] {
+            // Mengurangi foldernya dan semua folder di atasnya.
+            let mut chain = vec![0usize];
+            for part in path.split('/') {
+                let at = *chain.last().unwrap();
+                let Some(next) = (1..s.folders.len()).find(|&i| s.folders[i].0 as usize == at && s.folders[i].1 == part) else { break };
+                chain.push(next);
+            }
+            if chain.len() == path.split('/').count() + 1 {
+                let less = s.folders[*chain.last().unwrap()].2 * share / 100 * missing / 100;
+                chain.iter().for_each(|&i| s.folders[i].2 -= less);
+            }
+        }
+        s.used = s.folders[0].2 + 58_000_000_000;
+        store.save(&s)?;
+    }
+    Ok(())
 }

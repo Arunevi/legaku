@@ -136,6 +136,7 @@ impl Node {
     }
 }
 
+#[derive(Clone)]
 pub struct Tree {
     nodes: Vec<Node>,
     names: Vec<u8>,

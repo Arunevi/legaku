@@ -149,6 +149,24 @@ fn pemindai_cepat_sama_dengan_cara_biasa() {
 }
 
 #[test]
+fn folder_terlarang_ditandai() {
+    let h = Home::new();
+    h.file("tertutup/a.bin", 5 * MB, 1);
+    let dir = h.at("tertutup");
+    let access =
+        |arguments: &[&str]| assert!(std::process::Command::new("icacls").arg(&dir).args(arguments).output().unwrap().status.success());
+    access(&["/deny", "*S-1-1-0:(RD)"]);
+    let progress = Arc::new(legaku_core::scan::Progress::default());
+    let tree = scan(&Options::new(&h.home), &progress);
+    access(&["/remove:d", "*S-1-1-0"]);
+    let tree = tree.unwrap();
+    let id = tree.find(&dir).unwrap();
+    assert!(tree.node(id).has(legaku_core::tree::flag::DENIED));
+    assert_eq!(progress.denied.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(h.guard().check_tree(&tree, id), Err(Refusal::Unseen));
+}
+
+#[test]
 fn hard_link_dicatat_berbagi() {
     let h = Home::new();
     let first = h.file("satu.bin", 5 * MB, 1);

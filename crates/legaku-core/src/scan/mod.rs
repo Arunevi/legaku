@@ -16,7 +16,7 @@ use crossbeam_deque::{Injector, Steal, Stealer, Worker};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,12 +30,14 @@ pub struct Options {
     pub threads: usize,
     /// Memakai pembaca bawaan Rust, bukan cara cepat milik sistemnya. Hanya untuk membandingkan kecepatan.
     pub plain: bool,
+    /// Ukuran penampung isi folder, dalam KB.
+    pub buffer: usize,
 }
 
 impl Options {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
-        Self { shown_root: root.clone(), root, threads: default_threads(), plain: false }
+        Self { shown_root: root.clone(), root, threads: default_threads(), plain: false, buffer: 128 }
     }
 }
 
@@ -92,6 +94,8 @@ pub(crate) enum Kind {
 
 struct Job {
     path: PathBuf,
+    /// Folder induknya yang masih terbuka, supaya sistem tidak perlu menelusuri alamatnya dari awal.
+    parent: Option<Handle>,
     /// Nomor gabungan folder ini.
     node: u32,
     depth: u16,
@@ -159,6 +163,14 @@ impl Links {
     }
 }
 
+/// Folder yang sedang terbuka. Tertutup sendiri setelah semua isinya selesai dibaca.
+#[cfg(target_os = "macos")]
+type Handle = Arc<std::os::fd::OwnedFd>;
+#[cfg(windows)]
+type Handle = Arc<std::os::windows::io::OwnedHandle>;
+#[cfg(not(any(target_os = "macos", windows)))]
+type Handle = std::convert::Infallible;
+
 struct Shared<'a> {
     progress: &'a Progress,
     queue: Injector<Job>,
@@ -168,6 +180,7 @@ struct Shared<'a> {
     links: Links,
     device: u64,
     plain: bool,
+    buffer: usize,
 }
 
 pub fn scan(options: &Options, progress: &Arc<Progress>) -> io::Result<Tree> {
@@ -176,7 +189,7 @@ pub fn scan(options: &Options, progress: &Arc<Progress>) -> io::Result<Tree> {
         return Err(io::Error::new(io::ErrorKind::NotADirectory, "yang dipindai harus folder"));
     }
     #[cfg(target_os = "macos")]
-    macos::never_download_from_icloud();
+    macos::prepare();
 
     let threads = options.threads.clamp(1, 1 << PART_BITS);
     let workers: Vec<Worker<Job>> = (0..threads).map(|_| Worker::new_lifo()).collect();
@@ -188,6 +201,7 @@ pub fn scan(options: &Options, progress: &Arc<Progress>) -> io::Result<Tree> {
         links: Links::new(),
         device: meta.dev,
         plain: options.plain,
+        buffer: options.buffer.max(8) * 1024 / size_of::<u64>(),
     };
 
     let mut root_part = RawPart::default();
@@ -203,7 +217,7 @@ pub fn scan(options: &Options, progress: &Arc<Progress>) -> io::Result<Tree> {
         mtime: 0,
         inode: meta.inode,
     });
-    shared.queue.push(Job { path: options.root.clone(), node: 0, depth: 0 });
+    shared.queue.push(Job { path: options.root.clone(), parent: None, node: 0, depth: 0 });
 
     let mut first = Some(root_part);
     let parts = std::thread::scope(|scope| {
@@ -235,7 +249,7 @@ struct Crew<'a> {
 
 impl Crew<'_> {
     fn run(mut self) -> RawPart {
-        let mut buffer = vec![0u64; 16 * 1024];
+        let mut buffer = vec![0u64; self.shared.buffer];
         let mut idle = 0u32;
         loop {
             if self.shared.progress.cancelled() {
@@ -288,8 +302,7 @@ impl Crew<'_> {
 
         // Berkas kecil dijumlahkan dulu di sini, lalu ditulis sekaligus ke simpul foldernya.
         let mut here = Sums::default();
-        let (device, plain) = (self.shared.device, self.shared.plain);
-        let result = read_dir(&job.path, device, plain, buffer, &mut |entry| self.take(&job, entry, &mut here));
+        let result = self.read_dir(&job, buffer, &mut here);
 
         let extra = match result {
             Ok(()) => 0,
@@ -318,7 +331,27 @@ impl Crew<'_> {
         });
     }
 
-    fn take(&mut self, job: &Job, entry: Entry, here: &mut Sums) {
+    #[cfg(any(target_os = "macos", windows))]
+    fn read_dir(&mut self, job: &Job, buffer: &mut [u64], here: &mut Sums) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        use macos as system;
+        #[cfg(windows)]
+        use windows as system;
+        let device = self.shared.device;
+        if self.shared.plain {
+            return generic::read_dir(&job.path, device, &mut |entry| self.take(job, None, entry, here));
+        }
+        let handle = Arc::new(system::open(&job.path, job.parent.as_deref())?);
+        system::read_dir(&handle, &job.path, device, buffer, &mut |entry| self.take(job, Some(&handle), entry, here))
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    fn read_dir(&mut self, job: &Job, _: &mut [u64], here: &mut Sums) -> io::Result<()> {
+        let _ = (&job.parent, self.shared.plain);
+        generic::read_dir(&job.path, self.shared.device, &mut |entry| self.take(job, None, entry, here))
+    }
+
+    fn take(&mut self, job: &Job, handle: Option<&Handle>, entry: Entry, here: &mut Sums) {
         let (mut size, mut shared) = (entry.size, entry.shared);
         if entry.kind == Kind::Dir {
             let id = self.push(job, &entry, size, shared, 0);
@@ -327,7 +360,7 @@ impl Crew<'_> {
                 self.shared.pending.fetch_add(1, SeqCst);
                 // SAFETY: namanya baru saja ditulis oleh pembaca folder.
                 let name = unsafe { os::name_from_bytes(entry.name) };
-                self.queue.push(Job { path: job.path.join(name), node: id, depth: job.depth + 1 });
+                self.queue.push(Job { path: job.path.join(name), parent: handle.cloned(), node: id, depth: job.depth + 1 });
             }
             return;
         }
@@ -405,23 +438,4 @@ struct Sums {
     flags: u16,
     all_files: u64,
     all_bytes: u64,
-}
-
-fn read_dir(path: &Path, device: u64, plain: bool, buffer: &mut [u64], each: &mut dyn FnMut(Entry)) -> io::Result<()> {
-    if plain {
-        return generic::read_dir(path, device, each);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::read_dir(path, device, buffer, each)
-    }
-    #[cfg(windows)]
-    {
-        windows::read_dir(path, buffer, each)
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = buffer;
-        generic::read_dir(path, device, each)
-    }
 }

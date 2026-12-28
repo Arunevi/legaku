@@ -124,6 +124,13 @@ mod win {
         prefix.encode_utf16().chain(raw.encode_wide()).chain([0]).collect()
     }
 
+    /// Galat Windows sebagai galat Rust, dengan nomor aslinya supaya jenisnya dikenali
+    /// ("sudah ada", "ditolak", dan seterusnya).
+    pub fn plain_error(e: windows::core::Error) -> io::Error {
+        let code = e.code().0 as u32;
+        if code >> 16 == 0x8007 { io::Error::from_raw_os_error((code & 0xFFFF) as i32) } else { io::Error::other(e.message()) }
+    }
+
     pub fn open(path: &Path, access: u32, flags: FILE_FLAGS_AND_ATTRIBUTES) -> io::Result<OwnedHandle> {
         let name = wide(path);
         // SAFETY: nama diakhiri NUL; pegangan yang sah langsung dipegang OwnedHandle.
@@ -136,7 +143,8 @@ mod win {
                 OPEN_EXISTING,
                 flags,
                 None,
-            )?;
+            )
+            .map_err(plain_error)?;
             Ok(OwnedHandle::from_raw_handle(handle.0))
         }
     }
@@ -153,8 +161,9 @@ mod win {
         let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
         // SAFETY: pegangannya sah dan kedua struktur milik kita dengan ukuran yang benar.
         unsafe {
-            GetFileInformationByHandle(raw, &mut info)?;
-            GetFileInformationByHandleEx(raw, FileAttributeTagInfo, (&raw mut tag).cast(), size_of_val(&tag) as u32)?;
+            GetFileInformationByHandle(raw, &mut info).map_err(plain_error)?;
+            GetFileInformationByHandleEx(raw, FileAttributeTagInfo, (&raw mut tag).cast(), size_of_val(&tag) as u32)
+                .map_err(plain_error)?;
         }
         let attributes = info.dwFileAttributes;
         let reparse = attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0;
@@ -188,8 +197,7 @@ mod win {
         let (from, to) = (wide(from), wide(to));
         // SAFETY: kedua alamat diakhiri NUL dan hidup selama panggilan. Tanpa MOVEFILE_REPLACE_EXISTING
         // Windows menolak kalau tujuannya sudah ada.
-        unsafe { MoveFileExW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), MOVE_FILE_FLAGS(0)) }?;
-        Ok(())
+        unsafe { MoveFileExW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), MOVE_FILE_FLAGS(0)) }.map_err(plain_error)
     }
 
     /// Membuka berkas untuk dibaca isinya, tanpa memicu unduhan dari awan.

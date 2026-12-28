@@ -31,7 +31,7 @@ pub fn put(path: &Path) -> io::Result<PathBuf> {
     // Shell Windows butuh utas dengan apartemennya sendiri.
     std::thread::spawn(move || {
         // SAFETY: berpasangan dengan CoUninitialize di utas yang sama.
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok()? };
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok() }.map_err(os::plain_error)?;
         let result = recycle(&path);
         // SAFETY: semua objek COM sudah dilepas saat `recycle` selesai.
         unsafe { CoUninitialize() };
@@ -50,7 +50,7 @@ fn recycle(path: &Path) -> io::Result<PathBuf> {
         path.as_os_str().encode_wide().chain([0]).collect()
     };
     // SAFETY: nama diakhiri NUL dan semua objek COM hidup sampai fungsi ini selesai.
-    let performed = unsafe {
+    let performed = (|| unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
         let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
         operation.SetOperationFlags(
@@ -66,16 +66,16 @@ fn recycle(path: &Path) -> io::Result<PathBuf> {
         let sink: IFileOperationProgressSink = Sink(outcome.clone()).into();
         operation.DeleteItem(&item, &sink)?;
         operation.PerformOperations().and_then(|()| operation.GetAnyOperationsAborted())
-    };
+    })();
 
     let mut outcome = outcome.lock().unwrap();
     if outcome.would_delete {
         return Err(io::Error::other("barangnya tidak muat di Recycle Bin, atau Recycle Bin dimatikan"));
     }
     if let Some(e) = outcome.error {
-        return Err(io::Error::from(windows::core::Error::from(e)));
+        return Err(os::plain_error(e.into()));
     }
-    if performed?.as_bool() {
+    if performed.map_err(os::plain_error)?.as_bool() {
         return Err(io::Error::other("Windows membatalkannya"));
     }
     let to = outcome.new_path.take().ok_or_else(|| io::Error::other("lokasi di Recycle Bin tidak diketahui"))?;

@@ -155,7 +155,7 @@ fn group(tree: &Tree, guard: &Guard, mut files: Vec<File>) -> Option<Group> {
         .into_iter()
         .map(|f| Copy { node: f.node, target: Target::from_tree(tree, f.node), allowed: guard.check_tree(tree, f.node) })
         .collect();
-    let keep = best_to_keep(&copies);
+    let keep = best_to_keep(&copies, guard.home());
     let group = Group { size: copies.iter().map(|c| tree.node(c.node).size).max()?, copies, keep };
     // Salinan APFS berbagi ruang di disk, jadi membuangnya tidak melegakan apa pun.
     (group.extra() * 2 > group.size).then_some(group)
@@ -163,9 +163,9 @@ fn group(tree: &Tree, guard: &Guard, mut files: Vec<File>) -> Option<Group> {
 
 /// Yang disarankan disimpan: yang memang tidak boleh dipindahkan, lalu yang letaknya paling rapi,
 /// lalu yang paling lama.
-fn best_to_keep(copies: &[Copy]) -> usize {
+fn best_to_keep(copies: &[Copy], home: &Path) -> usize {
     let messy = |p: &Path| {
-        let text = p.to_string_lossy().to_lowercase();
+        let text = p.strip_prefix(home).unwrap_or(p).to_string_lossy().to_lowercase();
         let stem = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
         let place = ["downloads", "desktop", "temp", "tmp"].iter().any(|w| text.split(['/', '\\']).any(|part| part == *w));
         let numbered = stem.ends_with(')') && stem.rsplit('(').next().is_some_and(|n| n.trim_end_matches(')').parse::<u32>().is_ok());

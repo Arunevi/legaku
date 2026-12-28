@@ -37,7 +37,8 @@ impl Disk {
         let name = crate::os::wide(path);
         let (mut free, mut total) = (0, 0);
         // SAFETY: nama diakhiri NUL dan kedua angka milik kita.
-        unsafe { GetDiskFreeSpaceExW(windows::core::PCWSTR(name.as_ptr()), Some(&mut free), Some(&mut total), None) }?;
+        unsafe { GetDiskFreeSpaceExW(windows::core::PCWSTR(name.as_ptr()), Some(&mut free), Some(&mut total), None) }
+            .map_err(crate::os::plain_error)?;
         Ok(Self { total, free, purgeable: 0 })
     }
 

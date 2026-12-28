@@ -28,6 +28,8 @@ png = "0.18"
 # Versi murni Rust, karena versi C-nya butuh perakit khusus. Di x86 kecepatannya hampir sama.
 blake3 = { version = "1", features = ["pure"] }
 windows = { version = "0.62", features = [
+    "Wdk_Foundation",
+    "Wdk_Storage_FileSystem",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",

@@ -351,7 +351,7 @@ fn berubah_sejak_dipindai() {
 #[test]
 fn symlink_tidak_bisa_mengecoh() {
     let h = Home::new();
-    let secret = h.outside.join("data/penting.bin");
+    let secret = h.outside.join("data").join("penting.bin");
     file(&secret, 2 * MB, 1).unwrap();
 
     // Barangnya sendiri diganti symlink.

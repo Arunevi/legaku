@@ -1,9 +1,12 @@
 use crate::app::{Legaku, now};
+use crate::menu::Menu;
+use crate::motion;
 use crate::theme::Theme;
 use crate::ui::{Check, Look, button, card, checkbox, heading, icon, note, page, tile};
 use gpui::{prelude::*, *};
 use legaku_core::fmt;
 use legaku_core::rules::{Category, Level, Suggestion};
+use legaku_core::words::{self, fill};
 
 pub fn category_icon(c: Category) -> &'static str {
     match c {
@@ -33,8 +36,7 @@ fn level_text(level: Level) -> (&'static str, &'static str) {
 impl Legaku {
     pub fn render_clean(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = *t;
-        let Some(found) = &self.found else { return div() };
-        let items: Vec<&Suggestion> = found.of(self.level).collect();
+        let items: Vec<&Suggestion> = self.suggestions(self.level).collect();
         let free: Vec<&&Suggestion> = items.iter().filter(|s| s.running.is_none()).collect();
         let picked = free.iter().filter(|s| self.picked.contains(&s.id)).count();
         let all = match picked {
@@ -83,18 +85,21 @@ impl Legaku {
                         if items.is_empty() {
                             d.child(self.nothing_here(&t))
                         } else {
-                            d.child(div().flex().flex_col().gap(px(8.)).children(items.iter().map(|s| self.suggestion(s, &t, cx))))
+                            d.child(div().flex().flex_col().gap(px(8.)).children(items.iter().enumerate().map(|(i, s)| {
+                                motion::stagger(self.suggestion(s, &t, cx), SharedString::from(format!("muncul-{}", s.id)), i)
+                            })))
                         }
-                    }),
+                    })
+                    .children(self.hidden_row(&t, cx)),
             )
             .when(level != Level::Guide, |d| d.child(self.clean_bar(&t, cx)))
     }
 
     fn nothing_here(&self, t: &Theme) -> impl IntoElement + use<> {
         let text = match self.level {
-            Level::Safe => "Tidak ada berkas sementara yang cukup besar. Mac-mu sudah rapi.",
-            Level::Review => "Tidak ada berkas besar atau lama yang perlu dilihat.",
-            Level::Guide => "Tidak ada yang perlu diurus lewat aplikasinya.",
+            Level::Safe => fill("Tidak ada berkas sementara yang cukup besar. {komputer}-mu sudah rapi."),
+            Level::Review => "Tidak ada berkas besar atau lama yang perlu dilihat.".into(),
+            Level::Guide => "Tidak ada yang perlu diurus lewat aplikasinya.".into(),
         };
         card(t)
             .p(px(36.))
@@ -111,7 +116,7 @@ impl Legaku {
         div().flex().child(div().flex().gap(px(3.)).p(px(3.)).rounded(px(10.)).bg(t.track).children(
             [Level::Safe, Level::Review, Level::Guide].map(|level| {
                 let on = self.level == level;
-                let size = self.found.as_ref().map_or(0, |f| f.total(level));
+                let size = self.total(level);
                 let title = level_text(level).0;
                 div()
                     .id(title)
@@ -144,7 +149,7 @@ impl Legaku {
         ))
     }
 
-    fn suggestion(&self, s: &Suggestion, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn suggestion(&self, s: &Suggestion, t: &Theme, cx: &mut Context<Self>) -> Div {
         let t = *t;
         let (color, soft) = t.level(s.level);
         let open = self.open_item.as_ref() == Some(&s.id);
@@ -198,7 +203,7 @@ impl Legaku {
                         .child(checkbox(if on { Check::On } else { Check::Off }, &t)),
                 )
             })
-            .child(match self.found.as_ref().and_then(|f| f.app_icon(s)) {
+            .child(match s.owner.as_ref().and_then(|o| self.icons.get(o)).cloned().flatten() {
                 Some(app) => img(app).size(px(36.)).flex_none().into_any_element(),
                 None => tile(category_icon(s.category), 36., color, soft).into_any_element(),
             })
@@ -217,12 +222,21 @@ impl Legaku {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open_item = (this.open_item.as_ref() != Some(&id)).then(|| id.clone());
                 cx.notify();
-            }));
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener({
+                    let id = s.id.clone();
+                    move |this, e: &MouseDownEvent, _, cx| this.suggestion_menu(&id, e.position, cx)
+                }),
+            );
 
-        card(&t).child(row).when(open, |d| d.child(self.details(s, &t, cx)))
+        card(&t)
+            .child(row)
+            .when(open, |d| d.child(motion::rise(self.details(s, &t, cx), SharedString::from(format!("rinci-{}", s.id)), 200, -6.)))
     }
 
-    fn details(&self, s: &Suggestion, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn details(&self, s: &Suggestion, t: &Theme, cx: &mut Context<Self>) -> Div {
         let t = *t;
         let part = |title: &'static str, body: String| {
             div()
@@ -291,7 +305,7 @@ impl Legaku {
                         div()
                             .id(("letak", id as usize))
                             .role(Role::Button)
-                            .aria_label(format!("Tampilkan {path} di Finder"))
+                            .aria_label(format!("Tampilkan {path} di {}", words::FILES))
                             .focusable()
                             .tab_index(0)
                             .flex()
@@ -306,6 +320,13 @@ impl Legaku {
                             .child(div().flex_none().text_color(t.text3).child(fmt::bytes(size)))
                             .child(icon("external-link", 12., t.text3))
                             .on_click(cx.listener(move |this, _, _, cx| this.reveal(id, cx)))
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.node_menu(id, e.position, cx)
+                                }),
+                            )
                     }))
                     .when(s.mtime > 0, |d| {
                         d.child(
@@ -320,8 +341,8 @@ impl Legaku {
             .when(s.category == Category::Trash, |d| {
                 d.child(
                     div().flex().child(
-                        button("buka-sampah", "Buka Tong Sampah", Some("trash-2"), Look::Normal, true, &t)
-                            .on_click(cx.listener(|this, _, _, _| this.open_trash())),
+                        button("buka-sampah", fill("Buka {sampah}"), Some("trash-2"), Look::Normal, true, &t)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_trash(cx))),
                     ),
                 )
             })
@@ -340,35 +361,73 @@ impl Legaku {
         let chosen = self.chosen();
         let size: u64 = chosen.iter().map(|s| s.size).sum();
         let elsewhere = chosen.iter().filter(|s| s.level != self.level).count();
-        div()
-            .flex_none()
-            .h(px(68.))
-            .px(px(32.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .border_t_1()
-            .border_color(t.border)
-            .bg(t.surface)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(if chosen.is_empty() {
-                        "Belum ada yang dipilih".to_owned()
-                    } else {
-                        format!("{} dipilih, sekitar {}", chosen.len(), fmt::bytes(size))
-                    }))
-                    .child(div().text_size(px(12.)).text_color(t.text3).child(if elsewhere > 0 {
-                        format!("Termasuk {elsewhere} dari bagian lain. Masih bisa dikembalikan.")
-                    } else {
-                        "Masih bisa dikembalikan dari Tong Sampah.".to_owned()
-                    })),
-            )
-            .child(
-                button("pindahkan", "Pindahkan ke Tong Sampah", Some("trash-2"), Look::Primary, !chosen.is_empty(), &t)
-                    .h(px(38.))
-                    .on_click(cx.listener(|this, _, _, cx| this.ask_clean(cx))),
-            )
+        crate::ui::action_bar(
+            if chosen.is_empty() {
+                "Belum ada yang dipilih".into()
+            } else {
+                format!("{} dipilih, sekitar {}", chosen.len(), fmt::bytes(size))
+            },
+            if elsewhere > 0 {
+                format!("Termasuk {elsewhere} dari bagian lain. Masih bisa dikembalikan.")
+            } else {
+                fill("Masih bisa dikembalikan dari {sampah}.")
+            },
+            button("pindahkan", fill("Pindahkan ke {sampah}"), Some("trash-2"), Look::Primary, !chosen.is_empty(), &t)
+                .on_click(cx.listener(|this, _, _, cx| this.ask_clean(None, cx))),
+            &t,
+        )
+    }
+
+    fn suggestion_menu(&mut self, id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(s) = self.found.as_ref().and_then(|f| f.derived.suggestions.iter().find(|s| s.id == id)).cloned() else { return };
+        let mut menu = Menu::new(s.title.clone(), at);
+        let movable = s.level != Level::Guide && s.running.is_none();
+        if movable {
+            let (id, on) = (s.id.clone(), self.picked.contains(&s.id));
+            menu = menu.item(if on { "Lepas centang" } else { "Centang" }, "check", move |this, _, cx| this.toggle(&id, cx));
+        }
+        let (open, item) = (self.open_item.as_ref() == Some(&s.id), s.id.clone());
+        menu = menu.item(if open { "Tutup rinciannya" } else { "Lihat rinciannya" }, "info", move |this, _, cx| {
+            this.open_item = (!open).then(|| item.clone());
+            cx.notify();
+        });
+        if let Some(&(node, _, _)) = self.largest_places(&s).first() {
+            menu = menu
+                .line()
+                .item("Lihat di Jelajahi", "compass", move |this, _, cx| this.show_in_explore(node, cx))
+                .item(format!("Lihat di {}", words::FILES), "folder-open", move |this, _, cx| this.reveal(node, cx))
+                .item("Salin alamat", "clipboard-copy", move |this, _, cx| {
+                    if let Some(path) = this.path_of(node) {
+                        this.copy_text(path.display().to_string(), "Alamatnya", cx);
+                    }
+                });
+        }
+        let (id, title) = (s.id.clone(), s.title.clone());
+        menu = menu.line().item("Jangan sarankan lagi", "eye-off", move |this, _, cx| this.hide(&id, &title, cx));
+        if movable {
+            let id = s.id.clone();
+            menu = menu.danger("Pindahkan yang ini saja", "trash-2", move |this, _, cx| this.ask_clean(Some(&id), cx));
+        } else if let Some(app) = &s.running {
+            menu = menu.note(format!("{app} sedang terbuka. Tutup dulu, lalu pindai ulang."));
+        }
+        self.open_menu(menu, cx);
+    }
+
+    /// Jalan untuk memunculkan lagi saran yang pernah disembunyikan.
+    fn hidden_row(&self, t: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let known = self.found.as_ref()?.derived.suggestions.iter().filter(|s| self.settings.hidden.contains_key(&s.id)).count();
+        (known > 0).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_color(t.text3)
+                .child(icon("eye-off", 14., t.text3))
+                .child(format!("{known} saran disembunyikan."))
+                .child(
+                    button("munculkan", "Tampilkan lagi", None, Look::Quiet, true, t)
+                        .on_click(cx.listener(|this, _, _, cx| this.show_hidden(cx))),
+                )
+        })
     }
 }
