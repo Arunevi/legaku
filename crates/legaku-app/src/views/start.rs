@@ -1,8 +1,9 @@
-use crate::app::{Legaku, Scanning};
+use crate::app::Legaku;
 use crate::theme::Theme;
 use crate::ui::{Look, big_size, button, heading, icon, note, tile};
 use gpui::{prelude::*, *};
 use legaku_core::fmt;
+use legaku_core::words::{self, fill};
 use std::f32::consts::{PI, TAU};
 use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
@@ -43,8 +44,8 @@ impl Legaku {
                 .gap(px(20.))
                 .child(tile("wind", 56., t.accent, t.accent_soft))
                 .child(
-                    div().flex().flex_col().gap(px(8.)).child(heading("Mac terasa penuh?", &t)).child(
-                        note("Legaku mencari apa yang memenuhi Mac-mu, lalu menunjukkan mana yang aman dihapus dan kenapa. Semua yang kamu pilih masuk ke Tong Sampah dulu, jadi masih bisa dikembalikan.", &t)
+                    div().flex().flex_col().gap(px(8.)).child(heading(format!("{} terasa penuh?", words::COMPUTER), &t)).child(
+                        note(fill("Legaku mencari apa yang memenuhi {komputer}-mu, lalu menunjukkan mana yang aman dihapus dan kenapa. Semua yang kamu pilih masuk ke {sampah} dulu, jadi masih bisa dikembalikan."), &t)
                             .text_size(px(14.))
                             .line_height(px(21.)),
                     ),
@@ -52,7 +53,7 @@ impl Legaku {
                 .children(self.error.clone().map(|e| div().text_color(t.danger).child(e)))
                 .map(|d| {
                     if self.has_access {
-                        d.child(div().flex().child(button("mulai", "Pindai Mac-ku", None, Look::Primary, true, &t).on_click(cx.listener(|this, _, _, cx| this.start_scan(cx)))))
+                        d.child(div().flex().child(button("mulai", fill("Pindai {komputer}-ku"), None, Look::Primary, true, &t).on_click(cx.listener(|this, _, _, cx| this.start_scan(cx)))))
                     } else {
                         d.child(
                             div()
@@ -71,19 +72,22 @@ impl Legaku {
                                 .child(button("izin", "Buka Pengaturan", None, Look::Primary, true, &t).on_click(cx.listener(|this, _, _, cx| this.open_privacy_settings(cx))))
                                 .child(button("tanpa-izin", "Pindai tanpa izin penuh", None, Look::Quiet, true, &t).on_click(cx.listener(|this, _, _, cx| this.start_scan(cx)))),
                         )
-                        .child(note("Isi berkasmu tidak dibaca dan tidak ada yang dikirim ke internet. Legaku hanya melihat nama, ukuran, dan tanggalnya.", &t).text_color(t.text3))
+                        .child(note("Tidak ada yang dikirim ke internet. Legaku melihat nama, ukuran, dan tanggal berkasmu. Isinya hanya dibaca kalau kamu mencari berkas kembar.", &t).text_color(t.text3))
                     }
                 }),
         )
     }
 
-    pub fn render_scanning(&self, s: &Scanning, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn render_scanning(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = *t;
+        let Some(s) = &self.scanning else { return div().size_full() };
+        if !cx.reduce_motion() {
+            window.request_animation_frame();
+        }
         let bytes = s.progress.bytes.load(Relaxed);
         let files = s.progress.files.load(Relaxed);
-        // Perkiraannya bisa meleset, jadi lingkaran tidak pernah penuh sebelum benar-benar selesai.
-        let done = (bytes as f32 / s.expected.max(1) as f32).min(0.97);
-        let turn = s.started.elapsed().as_secs_f32() * 0.35;
+        let done = s.share();
+        let turn = if cx.reduce_motion() { 0. } else { s.started.elapsed().as_secs_f32() * 0.55 };
         centered()
             .gap(px(26.))
             .child(
@@ -110,7 +114,7 @@ impl Legaku {
                     .flex_col()
                     .items_center()
                     .gap(px(6.))
-                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child("Melihat isi Mac-mu"))
+                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(format!("Melihat isi {}-mu", words::COMPUTER)))
                     .child(
                         div()
                             .w(px(460.))
@@ -135,7 +139,7 @@ impl Legaku {
             .unwrap_or_else(|_| path.to_owned());
         match shown.strip_prefix(self.guard.home()) {
             Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-            Ok(rest) => format!("~/{}", rest.display()),
+            Ok(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
             Err(_) => shown.display().to_string(),
         }
     }

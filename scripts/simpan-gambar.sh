@@ -1,0 +1,15 @@
+#!/bin/bash
+# Menyimpan gambar tampilan terbaru ke cabang yang sedang dikerjakan. Hanya untuk CI.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+git config user.name "github-actions[bot]"
+git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+git add docs/gambar
+git diff --cached --quiet && exit 0
+git commit -qm "Perbarui gambar tampilan $1"
+for _ in 1 2 3; do
+  git checkout -q -- .
+  git pull -q --rebase && git push -q && exit 0
+  sleep 5
+done
+exit 1

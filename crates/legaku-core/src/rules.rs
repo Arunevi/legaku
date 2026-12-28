@@ -3,11 +3,15 @@
 //! Aturan hanya mengusulkan. Semua usulan tetap disaring [`Guard`] di sini, lalu diperiksa sekali
 //! lagi tepat sebelum dipindahkan.
 
+#[cfg_attr(windows, path = "rules/windows.rs")]
+#[cfg_attr(not(windows), path = "rules/mac.rs")]
+mod system;
+
 use crate::fmt;
-use crate::guard::{APP_CACHE_NAMES, Guard, Target};
+use crate::guard::{Guard, Target};
 use crate::system::Apps;
 use crate::tree::{BIG_FILE, NodeId, ROOT, Tree, flag, marker};
-use std::collections::HashMap;
+use crate::words;
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -106,12 +110,7 @@ pub fn suggest(cx: &Context) -> Vec<Suggestion> {
     let Some(home) = cx.tree.find(cx.guard.home()) else {
         return Vec::new();
     };
-    app_caches(&mut out, home);
-    dev_caches(&mut out, home);
-    logs(&mut out, home);
-    xcode(&mut out, home);
-    ai_models(&mut out, home);
-    guides(&mut out, home);
+    system::collect(&mut out, home);
     personal_files(&mut out, home);
 
     let mut found = out.found;
@@ -126,7 +125,7 @@ struct Builder<'a, 'b> {
 
 impl Builder<'_, '_> {
     fn at(&self, from: NodeId, path: &str) -> Option<NodeId> {
-        path.split('/').try_fold(from, |at, part| self.cx.tree.child(at, OsStr::new(part)))
+        path.split('/').try_fold(from, |at, part| self.cx.tree.child_like(at, OsStr::new(part)))
     }
 
     fn name(&self, id: NodeId) -> String {
@@ -153,8 +152,8 @@ impl Builder<'_, '_> {
             level: draft.level,
             title: draft.title,
             summary: draft.summary,
-            why: draft.why.to_owned(),
-            effect: draft.effect,
+            why: words::fill(draft.why),
+            effect: words::fill(&draft.effect),
             steps: Vec::new(),
             mtime: nodes.iter().map(|&n| tree.node(n).mtime).max().unwrap_or(0),
             running: draft.owner.as_deref().and_then(|o| self.cx.apps.running(o)),
@@ -176,11 +175,11 @@ impl Builder<'_, '_> {
             id: format!("{category:?}:{}", self.cx.tree.path(node).display()),
             category,
             level: Level::Guide,
-            title: title.into(),
-            summary: summary.into(),
-            why: why.into(),
+            title: words::fill(title),
+            summary: words::fill(summary),
+            why: words::fill(why),
             effect: String::new(),
-            steps: steps.iter().map(|s| s.to_string()).collect(),
+            steps: steps.iter().map(|s| words::fill(s)).collect(),
             targets: Vec::new(),
             nodes: vec![node],
             size: n.size,
@@ -192,275 +191,59 @@ impl Builder<'_, '_> {
     }
 }
 
-/// (nama folder, nama aplikasi, bundle ID)
-const KNOWN_APPS: &[(&str, &str, &str)] = &[
-    ("Google", "Google Chrome", "com.google.Chrome"),
-    ("com.google.Chrome", "Google Chrome", "com.google.Chrome"),
-    ("Firefox", "Firefox", "org.mozilla.firefox"),
-    ("BraveSoftware", "Brave", "com.brave.Browser"),
-    ("Microsoft Edge", "Microsoft Edge", "com.microsoft.edgemac"),
-    ("Code", "Visual Studio Code", "com.microsoft.VSCode"),
-    ("com.microsoft.VSCode", "Visual Studio Code", "com.microsoft.VSCode"),
-    ("com.microsoft.VSCode.ShipIt", "Visual Studio Code", "com.microsoft.VSCode"),
-    ("Slack", "Slack", "com.tinyspeck.slackmacgap"),
-    ("com.tinyspeck.slackmacgap", "Slack", "com.tinyspeck.slackmacgap"),
-    ("discord", "Discord", "com.hnc.Discord"),
-    ("com.hnc.Discord", "Discord", "com.hnc.Discord"),
-    ("com.spotify.client", "Spotify", "com.spotify.client"),
-    ("com.apple.dt.Xcode", "Xcode", "com.apple.dt.Xcode"),
-    ("JetBrains", "JetBrains", "com.jetbrains."),
-    ("us.zoom.xos", "Zoom", "us.zoom.xos"),
-    ("Figma", "Figma", "com.figma.Desktop"),
-    ("Notion", "Notion", "notion.id"),
-];
-
-/// Folder di `Library/Caches` yang punya aturan sendiri di bawah.
-const DEV_IN_CACHES: &[(&str, &str, &str)] = &[
-    ("Homebrew", "Unduhan Homebrew", "brew"),
-    ("pip", "Cache pip (Python)", "pip"),
-    ("go-build", "Cache Go", "go"),
-    ("Yarn", "Cache Yarn", "yarn"),
-    ("pnpm", "Cache pnpm", "pnpm"),
-    ("CocoaPods", "Cache CocoaPods", "pod"),
-    ("org.swift.swiftpm", "Cache Swift Package Manager", "Xcode"),
-    ("ms-playwright", "Browser untuk Playwright", "Playwright"),
-    ("electron", "Unduhan Electron", "Electron"),
-    ("typescript", "Cache TypeScript", "editor kodenya"),
-    ("node-gyp", "Cache node-gyp", "npm"),
-];
-
-fn app_caches(out: &mut Builder, home: NodeId) {
-    let tree = out.cx.tree;
-    // Satu aplikasi bisa punya cache di beberapa tempat; semuanya jadi satu baris.
-    let mut by_app: HashMap<(String, String), Vec<NodeId>> = HashMap::new();
-    let mut add = |out: &Builder, folder: &str, node: NodeId| {
-        let (title, owner) = match KNOWN_APPS.iter().find(|a| a.0.eq_ignore_ascii_case(folder)) {
-            Some((_, title, owner)) => (title.to_string(), owner.to_string()),
-            None => {
-                let base = folder.strip_suffix(".ShipIt").unwrap_or(folder);
-                ((out.cx.installed_name)(base).unwrap_or_else(|| readable(base)), base.to_owned())
-            }
-        };
-        by_app.entry((title, owner)).or_default().push(node);
-    };
-
-    if let Some(caches) = out.at(home, "Library/Caches") {
-        for &c in tree.children(caches) {
-            let name = out.name(c);
-            // Cache milik macOS dibiarkan: sebagian dipakai layanan yang selalu berjalan.
-            let system =
-                name.starts_with("com.apple.") && name != "com.apple.dt.Xcode" || !name.contains('.') && SYSTEM_CACHES.contains(&&*name);
-            if tree.node(c).is_dir() && !system && !DEV_IN_CACHES.iter().any(|d| d.0 == name) && name != "com.arunevi.legaku" {
-                add(out, &name, c);
-            }
-        }
-    }
-    if let Some(containers) = out.at(home, "Library/Containers") {
-        for &c in tree.children(containers) {
-            let name = out.name(c);
-            if name.starts_with("com.apple.") {
-                continue;
-            }
-            if let Some(caches) = out.at(c, "Data/Library/Caches") {
-                for &inner in tree.children(caches) {
-                    add(out, &name, inner);
-                }
-            }
-        }
-    }
-    if let Some(support) = out.at(home, "Library/Application Support") {
-        for &app in tree.children(support) {
-            if out.name(app).starts_with("com.apple.") {
-                continue;
-            }
-            for &c in tree.children(app) {
-                if APP_CACHE_NAMES.iter().any(|n| tree.name(c) == *n) {
-                    add(out, &out.name(app), c);
-                }
-            }
-        }
-    }
-
-    for ((title, owner), nodes) in by_app {
-        out.add(
-            Draft {
-                category: Category::AppCache,
-                level: Level::Safe,
-                title: format!("Cache {title}"),
-                summary: "Berkas sementara, dibuat ulang otomatis".into(),
-                why: "Cache adalah salinan sementara supaya aplikasi terasa cepat, misalnya gambar dari internet. Datamu, akun, dan pengaturannya tidak ada di sini.",
-                effect: format!("{title} mungkin sedikit lebih lambat saat pertama dibuka, lalu normal lagi. Cache-nya akan terisi lagi seiring dipakai."),
-                owner: Some(owner),
-            },
-            nodes,
-        );
+/// Cache biasa milik satu aplikasi.
+fn cache_draft(title: &str, owner: Option<String>) -> Draft {
+    Draft {
+        category: Category::AppCache,
+        level: Level::Safe,
+        title: format!("Cache {title}"),
+        summary: "Berkas sementara, dibuat ulang otomatis".into(),
+        why: "Cache adalah salinan sementara supaya aplikasi terasa cepat, misalnya gambar dari internet. Datamu, akun, dan pengaturannya tidak ada di sini.",
+        effect: format!(
+            "{title} mungkin sedikit lebih lambat saat pertama dibuka, lalu normal lagi. Cache-nya akan terisi lagi seiring dipakai."
+        ),
+        owner,
     }
 }
 
-const SYSTEM_CACHES: &[&str] =
-    &["CloudKit", "FamilyCircle", "GeoServices", "PassKit", "familycircled", "askpermissiond", "GameKit", "Metadata"];
-
-/// "com.contoh.AplikasiKu" menjadi "AplikasiKu".
-fn readable(folder: &str) -> String {
-    let parts: Vec<&str> = folder.split('.').collect();
-    let name = if parts.len() >= 3 { parts[parts.len() - 1] } else { folder };
-    let mut chars = name.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_else(|| folder.to_owned())
+/// Unduhan alat koding yang bisa diunduh lagi.
+fn dev_draft(title: &str, tool: &str) -> Draft {
+    Draft {
+        category: Category::DevCache,
+        level: Level::Safe,
+        title: title.into(),
+        summary: "Unduhan pembantu untuk koding, bisa diunduh lagi".into(),
+        why: "Ini paket dan hasil unduhan yang disimpan supaya tidak perlu diunduh dua kali. Kode proyekmu tidak ada di sini.",
+        effect: format!("Pemakaian {tool} berikutnya butuh internet dan sedikit lebih lama karena mengunduh ulang."),
+        owner: None,
+    }
 }
 
-fn dev_caches(out: &mut Builder, home: NodeId) {
-    let tree = out.cx.tree;
-    let add = |out: &mut Builder, title: &str, tool: &str, node: Option<NodeId>| {
-        out.add(
-            Draft {
-                category: Category::DevCache,
-                level: Level::Safe,
-                title: title.into(),
-                summary: "Unduhan pembantu untuk koding, bisa diunduh lagi".into(),
-                why: "Ini paket dan hasil unduhan yang disimpan supaya tidak perlu diunduh dua kali. Kode proyekmu tidak ada di sini.",
-                effect: format!("Pemakaian {tool} berikutnya butuh internet dan sedikit lebih lama karena mengunduh ulang."),
-                owner: None,
-            },
-            node,
-        );
-    };
-    for (folder, title, tool) in DEV_IN_CACHES {
-        let node = out.at(home, &format!("Library/Caches/{folder}"));
-        add(out, title, tool, node);
+fn maven_draft() -> Draft {
+    Draft {
+        category: Category::DevCache,
+        level: Level::Review,
+        title: "Paket Maven (Java)".into(),
+        summary: "Bisa diunduh lagi, kecuali paket buatan sendiri".into(),
+        why: "Kebanyakan isinya unduhan. Tetapi kalau kamu pernah memasang paket buatan sendiri di sini, paket itu tidak bisa diunduh lagi.",
+        effect: "Proyek Java perlu internet untuk mengunduh ulang paketnya.".into(),
+        owner: None,
     }
-    for (path, title, tool) in [
-        (".npm/_cacache", "Cache npm", "npm"),
-        (".gradle/caches", "Cache Gradle", "Gradle"),
-        (".cargo/registry/cache", "Unduhan Cargo (Rust)", "Cargo"),
-        (".cargo/registry/src", "Sumber paket Cargo (Rust)", "Cargo"),
-        (".yarn/berry", "Cache Yarn Berry", "yarn"),
-        (".bun/install/cache", "Cache Bun", "bun"),
-        (".cocoapods/repos", "Daftar paket CocoaPods", "pod"),
-    ] {
-        let node = out.at(home, path);
-        add(out, title, tool, node);
-    }
+}
 
-    if let Some(cache) = out.at(home, ".cache") {
-        for &c in tree.children(cache) {
-            let name = out.name(c);
-            if ["pip", "uv", "yarn", "node", "go-build", "pre-commit", "electron", "puppeteer", "ms-playwright", "deno", "typescript"]
-                .contains(&&*name)
-            {
-                add(out, &format!("Cache {name}"), &name, Some(c));
-            } else if !["huggingface", "whisper", "lm-studio", "torch"].contains(&&*name) {
-                out.add(
-                    Draft {
-                        category: Category::DevCache,
-                        level: Level::Review,
-                        title: format!("Cache {name}"),
-                        summary: "Berkas sementara dari alat yang belum dikenal Legaku".into(),
-                        why: "Letaknya di folder cache, jadi seharusnya bisa dibuat ulang. Legaku belum mengenal alat ini, jadi keputusannya di kamu.",
-                        effect: "Alatnya mungkin perlu mengunduh atau menghitung ulang.".into(),
-                        owner: None,
-                    },
-                    [c],
-                );
-            }
-        }
-    }
-    let maven = out.at(home, ".m2/repository");
-    out.add(
-        Draft {
-            category: Category::DevCache,
-            level: Level::Review,
-            title: "Paket Maven (Java)".into(),
-            summary: "Bisa diunduh lagi, kecuali paket buatan sendiri".into(),
-            why: "Kebanyakan isinya unduhan. Tetapi kalau kamu pernah memasang paket buatan sendiri di sini, paket itu tidak bisa diunduh lagi.",
-            effect: "Proyek Java perlu internet untuk mengunduh ulang paketnya.".into(),
-            owner: None,
-        },
-        maven,
+fn ollama_guide(out: &mut Builder, home: NodeId) {
+    let node = out.at(home, ".ollama/models");
+    out.guide(
+        Category::AiModel,
+        "Model AI Ollama",
+        "Hapus per model lewat Ollama",
+        "Beberapa model bisa memakai potongan berkas yang sama, jadi hapus lewat Ollama supaya model lain tidak rusak.",
+        &["Di Terminal jalankan: ollama list", "Pilih yang sudah tidak dipakai, lalu jalankan: ollama rm nama-model"],
+        node,
     );
 }
 
-fn logs(out: &mut Builder, home: NodeId) {
-    let Some(logs) = out.at(home, "Library/Logs") else { return };
-    let nodes = out.cx.tree.children(logs).to_vec();
-    out.add(
-        Draft {
-            category: Category::Log,
-            level: Level::Safe,
-            title: "Catatan aplikasi (log)".into(),
-            summary: "Catatan teknis yang jarang dibuka".into(),
-            why: "Aplikasi menulis catatan kerja di sini, biasanya hanya berguna saat mencari penyebab error.",
-            effect: "Tidak ada yang berubah saat aplikasi dipakai. Kalau kamu sedang melaporkan error ke pembuat aplikasi, simpan dulu."
-                .into(),
-            owner: None,
-        },
-        nodes,
-    );
-}
-
-fn xcode(out: &mut Builder, home: NodeId) {
-    let tree = out.cx.tree;
-    let all = |out: &Builder, path: &str| out.at(home, path).map(|n| tree.children(n).to_vec()).unwrap_or_default();
-
-    let nodes = all(out, "Library/Developer/Xcode/DerivedData");
-    out.add(
-        Draft {
-            category: Category::Xcode,
-            level: Level::Safe,
-            title: "Hasil build Xcode".into(),
-            summary: "Dibuat ulang setiap kali proyek di-build".into(),
-            why: "Folder DerivedData berisi hasil sementara dari setiap proyek yang pernah kamu buka di Xcode, termasuk yang sudah lama tidak dipakai.",
-            effect: "Build pertama tiap proyek akan lebih lama. Kode proyekmu tidak tersentuh.".into(),
-            owner: Some("com.apple.dt.Xcode".into()),
-        },
-        nodes,
-    );
-    let nodes = all(out, "Library/Developer/CoreSimulator/Caches");
-    out.add(
-        Draft {
-            category: Category::Xcode,
-            level: Level::Safe,
-            title: "Cache Simulator iPhone".into(),
-            summary: "Berkas sementara, dibuat ulang otomatis".into(),
-            why: "Simulator menyimpan salinan sementara di sini supaya cepat dinyalakan.",
-            effect: "Simulator pertama kali dinyalakan akan lebih lama.".into(),
-            owner: Some("com.apple.iphonesimulator".into()),
-        },
-        nodes,
-    );
-    for system in ["iOS", "watchOS", "tvOS"] {
-        for node in all(out, &format!("Library/Developer/Xcode/{system} DeviceSupport")) {
-            let name = out.name(node);
-            out.add(
-                Draft {
-                    category: Category::Xcode,
-                    level: Level::Review,
-                    title: format!("Dukungan perangkat {system} {name}"),
-                    summary: "Dipakai saat menguji aplikasi di perangkat dengan versi ini".into(),
-                    why: "Xcode menyalin ini dari iPhone, iPad, atau jam yang pernah disambungkan. Versi lama biasanya sudah tidak dipakai lagi.",
-                    effect: "Kalau perangkat dengan versi itu disambungkan lagi, Xcode menyalinnya ulang. Laporan crash dari versi itu lebih sulit dibaca sampai disalin lagi.".into(),
-                    owner: Some("com.apple.dt.Xcode".into()),
-                },
-                [node],
-            );
-        }
-    }
-    let nodes = all(out, "Library/Developer/Xcode/Archives");
-    for node in nodes {
-        out.add(
-            Draft {
-                category: Category::Xcode,
-                level: Level::Review,
-                title: format!("Arsip aplikasi Xcode, {}", out.name(node)),
-                summary: "Simpan kalau aplikasinya pernah dirilis".into(),
-                why: "Ini salinan aplikasi yang pernah kamu arsipkan. Untuk aplikasi yang sudah dirilis, arsip ini dibutuhkan untuk membaca laporan crash dan tidak bisa dibuat ulang persis sama.",
-                effect: "Laporan crash dari versi itu tidak bisa lagi dibaca dengan jelas.".into(),
-                owner: Some("com.apple.dt.Xcode".into()),
-            },
-            [node],
-        );
-    }
-}
-
+/// Model AI yang letaknya sama di semua sistem.
 fn ai_models(out: &mut Builder, home: NodeId) {
     let tree = out.cx.tree;
     for (path, app) in [
@@ -488,66 +271,10 @@ fn ai_draft(title: String) -> Draft {
         level: Level::Review,
         title,
         summary: "Bisa diunduh lagi, tetapi ukurannya besar".into(),
-        why: "Model AI yang pernah diunduh untuk dijalankan di Mac ini. Hapus kalau sudah tidak dipakai.",
+        why: "Model AI yang pernah diunduh untuk dijalankan di {komputer} ini. Hapus kalau sudah tidak dipakai.",
         effect: "Kalau dibutuhkan lagi, modelnya harus diunduh ulang.".into(),
         owner: None,
     }
-}
-
-fn guides(out: &mut Builder, home: NodeId) {
-    let node = out.at(home, ".Trash");
-    out.guide(
-        Category::Trash,
-        "Tong Sampah",
-        "Isinya masih memakan ruang sampai dikosongkan",
-        "Berkas yang sudah kamu buang tetap ada di disk sampai Tong Sampah dikosongkan. Legaku tidak pernah mengosongkannya sendiri, supaya kamu selalu punya kesempatan terakhir.",
-        &["Buka Tong Sampah dan lihat sekali lagi isinya.", "Klik Kosongkan (Empty) di kanan atas jendelanya."],
-        node,
-    );
-    let node = out.at(home, "Library/Containers/com.docker.docker/Data/vms");
-    out.guide(
-        Category::Docker,
-        "Data Docker",
-        "Image, container, dan volume dalam satu berkas besar",
-        "Docker menyimpan semuanya di satu berkas. Kalau berkas itu dihapus langsung, semua database dan volume di dalamnya ikut hilang, jadi bersihkan lewat Docker.",
-        &["Buka Docker Desktop, lalu menu Images dan Volumes.", "Hapus yang sudah tidak dipakai.", "Atau di Terminal jalankan: docker system prune"],
-        node,
-    );
-    let node = out.at(home, "Library/Developer/CoreSimulator/Devices");
-    out.guide(
-        Category::Xcode,
-        "Simulator iPhone dan iPad",
-        "Perangkat tiruan untuk menguji aplikasi",
-        "Setiap simulator punya datanya sendiri. Xcode mencatat daftarnya, jadi hapus lewat Xcode supaya daftarnya tetap benar.",
-        &[
-            "Buka Xcode, menu Window, lalu Devices and Simulators.",
-            "Klik kanan simulator yang tidak dipakai, lalu Delete.",
-            "Untuk semua yang versinya sudah usang, di Terminal jalankan: xcrun simctl delete unavailable",
-        ],
-        node,
-    );
-    let node = out.at(home, "Library/Application Support/MobileSync/Backup");
-    out.guide(
-        Category::Backup,
-        "Cadangan iPhone dan iPad",
-        "Cadangan lama yang tersimpan di Mac",
-        "Ini cadangan lengkap perangkatmu. Pastikan ada cadangan lain, misalnya di iCloud, sebelum menghapus yang lama.",
-        &[
-            "Sambungkan iPhone, buka Finder, lalu pilih iPhone di sisi kiri.",
-            "Klik Kelola Cadangan (Manage Backups).",
-            "Pilih cadangan yang lama, lalu hapus.",
-        ],
-        node,
-    );
-    let node = out.at(home, ".ollama/models");
-    out.guide(
-        Category::AiModel,
-        "Model AI Ollama",
-        "Hapus per model lewat Ollama",
-        "Beberapa model bisa memakai potongan berkas yang sama, jadi hapus lewat Ollama supaya model lain tidak rusak.",
-        &["Di Terminal jalankan: ollama list", "Pilih yang sudah tidak dipakai, lalu jalankan: ollama rm nama-model"],
-        node,
-    );
 }
 
 /// Berkas video, arsip, dan sejenisnya, dengan sebutan yang dikenal pengguna.
@@ -556,10 +283,10 @@ fn kind_of(name: &str) -> &'static str {
     match &*ext {
         "mp4" | "mov" | "mkv" | "avi" | "m4v" | "webm" => "Video",
         "zip" | "rar" | "7z" | "gz" | "tar" | "xz" | "tgz" | "zst" => "Arsip",
-        "dmg" | "iso" | "img" | "pkg" | "xip" | "ipsw" => "Berkas pemasang",
+        "dmg" | "iso" | "img" | "pkg" | "xip" | "ipsw" | "exe" | "msi" | "msix" => "Berkas pemasang",
         "sql" | "bak" | "dump" => "Cadangan data",
         "gguf" | "safetensors" | "ckpt" => "Model AI",
-        "vmdk" | "qcow2" | "vdi" | "hdd" => "Mesin virtual",
+        "vmdk" | "qcow2" | "vdi" | "vhd" | "vhdx" | "hdd" => "Mesin virtual",
         "wav" | "flac" | "aiff" | "mp3" | "m4a" => "Audio",
         "psd" | "ai" | "tif" | "tiff" | "raw" | "dng" => "Gambar",
         "pdf" => "PDF",
@@ -569,12 +296,17 @@ fn kind_of(name: &str) -> &'static str {
 
 fn is_installer(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    [".dmg", ".pkg", ".xip", ".iso", ".ipsw", ".mpkg"].iter().any(|e| name.ends_with(e))
+    let kinds: &[&str] = if cfg!(windows) {
+        &[".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".iso"]
+    } else {
+        &[".dmg", ".pkg", ".xip", ".iso", ".ipsw", ".mpkg"]
+    };
+    kinds.iter().any(|e| name.ends_with(e))
 }
 
 /// Folder buatan alat koding yang bisa dibuat ulang, dikenali dari berkas penanda di sebelahnya.
 /// (nama folder, penanda di folder induk, penanda di dalamnya, cara membuat ulang)
-const BUILD_FOLDERS: &[(&str, u8, u8, &str)] = &[
+pub(crate) const BUILD_FOLDERS: &[(&str, u8, u8, &str)] = &[
     ("node_modules", marker::PACKAGE_JSON, 0, "npm install (atau yarn, pnpm)"),
     ("target", marker::CARGO_TOML, 0, "cargo build"),
     ("Pods", marker::PODFILE, 0, "pod install"),
@@ -584,6 +316,38 @@ const BUILD_FOLDERS: &[(&str, u8, u8, &str)] = &[
     ("build", marker::GRADLE, 0, "gradle build"),
     ("vendor", marker::COMPOSER, 0, "composer install"),
 ];
+
+/// Folder ini hasil alat koding yang bisa dibuat ulang: (nama, cara membuat ulang).
+pub(crate) fn build_folder(tree: &Tree, id: NodeId) -> Option<(&'static str, &'static str)> {
+    let n = tree.node(id);
+    let parent = tree.node(n.parent).markers;
+    BUILD_FOLDERS
+        .iter()
+        .find(|b| tree.name(id) == b.0 && (b.1 == 0 || parent & b.1 != 0) && (b.2 == 0 || n.markers & b.2 != 0))
+        .map(|b| (b.0, b.3))
+}
+
+/// Folder yang bagi pengguna terlihat sebagai satu barang.
+pub(crate) fn is_package(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|e| {
+        [
+            "app",
+            "photoslibrary",
+            "photolibrary",
+            "musiclibrary",
+            "tvlibrary",
+            "imovielibrary",
+            "fcpbundle",
+            "sparsebundle",
+            "utm",
+            "pvm",
+            "vmwarevm",
+            "xcarchive",
+        ]
+        .iter()
+        .any(|p| e.eq_ignore_ascii_case(p))
+    })
+}
 
 /// Berkas pribadi: pemasang lama, hasil build proyek, dan berkas besar yang lama tidak disentuh.
 fn personal_files(out: &mut Builder, home: NodeId) {
@@ -596,7 +360,8 @@ fn personal_files(out: &mut Builder, home: NodeId) {
         .iter()
         .filter(|&&c| {
             let name = tree.name(c).as_encoded_bytes();
-            !name.starts_with(b".") && !name.eq_ignore_ascii_case(b"Library") && !name.eq_ignore_ascii_case(b"Applications")
+            let skip = if cfg!(windows) { ["AppData", "Application Data"] } else { ["Library", "Applications"] };
+            !name.starts_with(b".") && !skip.iter().any(|s| name.eq_ignore_ascii_case(s.as_bytes()))
         })
         .map(|&c| (c, tree.name(c).eq_ignore_ascii_case("Downloads")))
         .collect();
@@ -628,10 +393,7 @@ fn personal_files(out: &mut Builder, home: NodeId) {
             continue;
         }
 
-        let parent = tree.node(n.parent);
-        let build =
-            BUILD_FOLDERS.iter().find(|b| name == b.0 && (b.1 == 0 || parent.markers & b.1 != 0) && (b.2 == 0 || n.markers & b.2 != 0));
-        if let Some((folder, _, _, again)) = build {
+        if let Some((folder, again)) = build_folder(tree, id) {
             let project = out.name(n.parent);
             let quiet = project_age(tree, n.parent, id, now);
             out.add(
@@ -652,24 +414,7 @@ fn personal_files(out: &mut Builder, home: NodeId) {
             continue;
         }
         // Paket seperti perpustakaan foto atau aplikasi tidak dibongkar.
-        if Path::new(&name).extension().is_some_and(|e| {
-            [
-                "app",
-                "photoslibrary",
-                "photolibrary",
-                "musiclibrary",
-                "tvlibrary",
-                "imovielibrary",
-                "fcpbundle",
-                "sparsebundle",
-                "utm",
-                "pvm",
-                "vmwarevm",
-                "xcarchive",
-            ]
-            .iter()
-            .any(|p| e.eq_ignore_ascii_case(p))
-        }) {
+        if is_package(&name) {
             if name.to_ascii_lowercase().ends_with(".photoslibrary") {
                 out.guide(
                     Category::Photos,

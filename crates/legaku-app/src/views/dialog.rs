@@ -1,14 +1,24 @@
 use crate::app::{Dialog, Legaku, PlanItem, Report, Screen};
+use crate::motion;
 use crate::theme::Theme;
-use crate::ui::{Look, button, icon, note, tile};
+use crate::ui::{Check, Look, button, checkbox, icon, note, tile};
+use crate::views::apps::kind_icon;
 use gpui::{prelude::*, *};
+use legaku_core::apps::App as Installed;
 use legaku_core::fmt;
+use legaku_core::words::{self, fill};
+use std::collections::HashSet;
+use std::path::PathBuf;
 
 impl Legaku {
     pub fn render_dialog(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = *t;
         let body = match self.dialog.as_ref()? {
-            Dialog::Confirm { items, warn_icloud } => self.confirm_body(items, *warn_icloud, &t, cx),
+            Dialog::Confirm { title, text, items, warn_icloud, action } => {
+                self.confirm_body((title, text, action), items, *warn_icloud, &t, cx)
+            }
+            Dialog::Uninstall { app, picked } => self.uninstall_body(app, picked, &t, cx),
+            Dialog::Waiting { app } => waiting_body(&app.name, &t, cx),
             Dialog::Working { done, total, title } => working_body(*done, *total, title, &t),
             Dialog::Done(report) => self.done_body(report, &t, cx),
         };
@@ -48,15 +58,17 @@ impl Legaku {
         )
     }
 
-    fn confirm_body(&self, items: &[PlanItem], warn_icloud: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let size: u64 = items.iter().map(|i| i.size).sum();
-        let title = match items {
-            [one] => format!("Pindahkan \"{}\" ke Tong Sampah?", one.title),
-            many => format!("Pindahkan {} hal ke Tong Sampah?", many.len()),
-        };
+    fn confirm_body(
+        &self,
+        (title, text, action): (&str, &str, &str),
+        items: &[PlanItem],
+        warn_icloud: bool,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         stack()
-            .child(title_text(title))
-            .child(note(format!("Totalnya sekitar {}. Kalau berubah pikiran, kamu bisa mengembalikannya dari Riwayat selama Tong Sampah belum dikosongkan.", fmt::bytes(size)), t))
+            .child(title_text(title.to_owned()))
+            .child(note(text.to_owned(), t))
             .when(items.len() > 1, |d| {
                 d.child(
                     div().id("daftar").max_h(px(230.)).overflow_y_scroll().rounded(px(10.)).border_1().border_color(t.border).py(px(4.)).children(items.iter().map(|i| {
@@ -79,7 +91,109 @@ impl Legaku {
             .child(
                 actions()
                     .child(button("batal", "Batal", None, Look::Normal, true, t).on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))))
-                    .child(button("setuju", "Pindahkan ke Tong Sampah", None, Look::Primary, true, t).on_click(cx.listener(|this, _, _, cx| this.confirm(cx)))),
+                    .child(button("setuju", action.to_owned(), None, Look::Primary, true, t).on_click(cx.listener(|this, _, _, cx| this.confirm(cx)))),
+            )
+            .into_any_element()
+    }
+
+    /// Memilih data yang ikut dicopot. Yang hanya cocok namanya tidak dicentang dari awal.
+    fn uninstall_body(&self, app: &Installed, picked: &HashSet<PathBuf>, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let t = *t;
+        let data: u64 = app.leftovers.iter().filter(|l| picked.contains(&l.target.path)).map(|l| l.target.size).sum();
+        let unsure = app.leftovers.iter().any(|l| !l.sure);
+        let picture = match self.installed_icon(app) {
+            Some(picture) => img(picture).size(px(44.)).flex_none().into_any_element(),
+            None => tile("app-window", 44., t.accent, t.accent_soft).into_any_element(),
+        };
+        stack()
+            .child(
+                div().flex().items_center().gap(px(14.)).child(picture).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(title_text(format!("Copot {}?", app.name)))
+                        .child(note(format!("Aplikasinya {}, datanya {}.", fmt::bytes(app.size), fmt::bytes(data)), &t)),
+                ),
+            )
+            .child(note(
+                if cfg!(windows) {
+                    "Jendela pencopot resminya akan terbuka. Setelah selesai, data yang dicentang di bawah masuk Recycle Bin."
+                } else {
+                    "Aplikasi dan data yang dicentang masuk Tong Sampah, jadi masih bisa dikembalikan dari Riwayat."
+                },
+                &t,
+            ))
+            .when(!app.leftovers.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id("data-aplikasi")
+                        .max_h(px(250.))
+                        .overflow_y_scroll()
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(t.border)
+                        .p(px(4.))
+                        .children(app.leftovers.iter().enumerate().map(|(i, l)| {
+                            let (on, path) = (picked.contains(&l.target.path), l.target.path.clone());
+                            div()
+                                .id(("data", i))
+                                .role(Role::CheckBox)
+                                .aria_label(l.kind.title())
+                                .focusable()
+                                .tab_index(0)
+                                .flex()
+                                .items_center()
+                                .gap(px(11.))
+                                .px(px(10.))
+                                .py(px(7.))
+                                .rounded(px(8.))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(t.hover))
+                                .focus_visible(move |s| s.bg(t.hover))
+                                .child(checkbox(if on { Check::On } else { Check::Off }, &t))
+                                .child(kind_icon(l.kind, &t))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(div().child(if l.sure {
+                                            l.kind.title().to_owned()
+                                        } else {
+                                            format!("{}, hanya cocok namanya", l.kind.title())
+                                        }))
+                                        .child(
+                                            div().truncate().text_size(px(11.)).text_color(t.text3).child(self.friendly(&l.target.path)),
+                                        ),
+                                )
+                                .child(div().flex_none().text_color(t.text2).child(fmt::bytes(l.target.size)))
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_leftover(&path, cx)))
+                        })),
+                )
+            })
+            .when(unsure, |d| {
+                d.child(
+                    note("Yang hanya cocok namanya bisa saja milik aplikasi lain, jadi tidak kucentang.", &t)
+                        .text_size(px(12.))
+                        .text_color(t.warn),
+                )
+            })
+            .child(
+                actions()
+                    .child(
+                        button("batal-copot", "Batal", None, Look::Normal, true, &t)
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                    )
+                    .child(
+                        button(
+                            "copot-sekarang",
+                            if cfg!(windows) { "Buka pencopotnya" } else { "Copot aplikasi" },
+                            None,
+                            Look::Primary,
+                            true,
+                            &t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.uninstall(cx))),
+                    ),
             )
             .into_any_element()
     }
@@ -89,12 +203,12 @@ impl Legaku {
         stack()
             .child(if any { tile("check", 44., t.accent, t.accent_soft) } else { tile("circle-alert", 44., t.warn, t.warn_soft) })
             .child(title_text(if any {
-                format!("{} sudah di Tong Sampah", fmt::bytes(report.size))
+                format!("{} sudah di {}", fmt::bytes(report.size), words::BIN)
             } else {
                 "Tidak ada yang dipindahkan".into()
             }))
             .when(any, |d| {
-                d.child(note("Ruangnya baru benar-benar lega setelah Tong Sampah dikosongkan. Lihat dulu isinya kalau ragu.", t))
+                d.child(note(fill("Ruangnya baru benar-benar lega setelah {sampah} dikosongkan. Lihat dulu isinya kalau ragu."), t))
             })
             .when(!report.failed.is_empty(), |d| {
                 d.child(
@@ -117,7 +231,7 @@ impl Legaku {
                 )
             })
             .when(report.history_error, |d| {
-                d.child(note("Riwayatnya gagal disimpan ke disk. Barangnya tetap ada di Tong Sampah.", t).text_color(t.danger))
+                d.child(note(fill("Riwayatnya gagal disimpan ke disk. Barangnya tetap ada di {sampah}."), t).text_color(t.danger))
             })
             .child(
                 actions()
@@ -129,8 +243,8 @@ impl Legaku {
                             },
                         )))
                         .child(
-                            button("sampah", "Buka Tong Sampah", None, Look::Normal, true, t)
-                                .on_click(cx.listener(|this, _, _, _| this.open_trash())),
+                            button("sampah", fill("Buka {sampah}"), None, Look::Normal, true, t)
+                                .on_click(cx.listener(|this, _, _, cx| this.open_trash(cx))),
                         )
                     })
                     .child(
@@ -144,14 +258,12 @@ impl Legaku {
 
 fn working_body(done: usize, total: usize, title: &str, t: &Theme) -> AnyElement {
     stack()
-        .child(title_text("Memindahkan ke Tong Sampah".into()))
-        .child(
-            div()
-                .h(px(6.))
-                .rounded_full()
-                .bg(t.track)
-                .child(div().h_full().rounded_full().bg(t.accent).w(relative(done as f32 / total.max(1) as f32))),
-        )
+        .child(title_text(fill("Memindahkan ke {sampah}")))
+        .child(div().h(px(6.)).rounded_full().bg(t.track).child(motion::bar(
+            div().h_full().rounded_full().bg(t.accent),
+            "maju",
+            done as f32 / total.max(1) as f32,
+        )))
         .child(
             div()
                 .flex()
@@ -160,6 +272,26 @@ fn working_body(done: usize, total: usize, title: &str, t: &Theme) -> AnyElement
                 .text_color(t.text2)
                 .child(div().min_w_0().truncate().child(title.to_owned()))
                 .child(div().flex_none().child(format!("{} dari {total}", done + 1))),
+        )
+        .into_any_element()
+}
+
+fn waiting_body(name: &str, t: &Theme, cx: &mut Context<Legaku>) -> AnyElement {
+    stack()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(motion::spinner(22., t.accent))
+                .child(title_text(format!("Menunggu {name} dicopot"))),
+        )
+        .child(note("Ikuti langkah di jendela pencopotnya. Setelah selesai, Legaku melanjutkan sendiri ke data yang ditinggalkannya.", t))
+        .child(
+            actions().child(
+                button("berhenti-menunggu", "Berhenti menunggu", None, Look::Normal, true, t)
+                    .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+            ),
         )
         .into_any_element()
 }

@@ -1,7 +1,8 @@
 //! Tempat yang dipindai dan disimpan. Mode contoh memakai folder buatan, bukan berkas asli.
 
 use legaku_core::disk::Disk;
-use legaku_core::scan::{Options, default_threads};
+use legaku_core::os;
+use legaku_core::scan::Options;
 use legaku_core::trash::{Bin, FolderBin};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,7 +12,8 @@ pub struct Config {
     pub home: PathBuf,
     pub scan: Options,
     pub bin: Arc<dyn Bin>,
-    pub history: PathBuf,
+    /// Tempat Legaku menyimpan catatannya sendiri.
+    pub data: PathBuf,
     pub demo: bool,
 }
 
@@ -21,46 +23,70 @@ impl Config {
         if let Some(root) = std::env::var_os("LEGAKU_CONTOH") {
             return Self::demo(&PathBuf::from(root));
         }
-        let home =
-            PathBuf::from(std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("folder rumah tidak ditemukan"))?).canonicalize()?;
-        // Volume data memuat semua berkas pengguna. Memindainya langsung mencegah folder yang
-        // muncul di dua alamat terhitung dua kali.
-        let data = Path::new("/System/Volumes/Data");
-        let scan = if data.is_dir() {
-            Options { root: data.into(), shown_root: "/".into(), threads: default_threads() }
+        let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = std::env::var_os(variable).ok_or_else(|| anyhow::anyhow!("folder rumah tidak ditemukan"))?;
+        let home = os::canonical(Path::new(&home))?;
+        // Di Mac, volume data memuat semua berkas pengguna. Memindainya langsung mencegah folder
+        // yang muncul di dua alamat terhitung dua kali.
+        let mac = Path::new("/System/Volumes/Data");
+        let scan = if mac.is_dir() {
+            Options { shown_root: "/".into(), ..Options::new(mac) }
+        } else if cfg!(windows) {
+            Options::new(home.ancestors().last().unwrap_or(&home))
         } else {
             Options::new(&home)
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let bin: Arc<dyn Bin> = Arc::new(legaku_core::trash::SystemBin);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let bin: Arc<dyn Bin> = Arc::new(FolderBin(home.join(".local/share/legaku-sampah")));
-        Ok(Self { history: home.join("Library/Application Support/Legaku/riwayat.jsonl"), home, scan, bin, demo: false })
+        let data = home.join(if cfg!(windows) { r"AppData\Local\Legaku" } else { "Library/Application Support/Legaku" });
+        Ok(Self { data, home, scan, bin, demo: false })
     }
 
     fn demo(root: &Path) -> anyhow::Result<Self> {
         std::fs::create_dir_all(root)?;
-        let root = root.canonicalize()?;
+        let root = os::canonical(root)?;
         let home = root.join("rumah");
+        let config = Self {
+            scan: Options::new(&home),
+            bin: Arc::new(FolderBin(home.join(if cfg!(windows) { "$Recycle.Bin" } else { ".Trash" }))),
+            data: root.join("data"),
+            home: home.clone(),
+            demo: true,
+        };
         if !home.exists() {
             let percent = std::env::var("LEGAKU_PERSEN").ok().and_then(|p| p.parse().ok()).unwrap_or(25);
             legaku_core::sample::home(&home, percent)?;
+            legaku_core::sample::trail(&home, &config.trail(), crate::app::now())?;
         }
-        Ok(Self {
-            scan: Options::new(&home),
-            bin: Arc::new(FolderBin(home.join(".Trash"))),
-            history: root.join("riwayat.jsonl"),
-            home,
-            demo: true,
-        })
+        Ok(config)
+    }
+
+    pub fn history(&self) -> PathBuf {
+        self.data.join("riwayat.jsonl")
+    }
+    pub fn trail(&self) -> PathBuf {
+        self.data.join("jejak")
+    }
+    pub fn last_result(&self) -> PathBuf {
+        self.data.join("hasil-terakhir")
+    }
+    pub fn settings(&self) -> PathBuf {
+        self.data.join("pengaturan.json")
     }
 
     pub fn disk(&self, scanned: u64) -> Disk {
         if self.demo {
-            let (total, purgeable) = (121_000_000_000, 6_200_000_000);
+            let (total, purgeable) = (121_000_000_000, if cfg!(windows) { 0 } else { 6_200_000_000 });
             return Disk { total, free: total.saturating_sub(scanned + 58_000_000_000), purgeable };
         }
         Disk::read(&self.home).unwrap_or_default()
+    }
+
+    /// Perubahan yang lebih kecil dari ini tidak dilaporkan.
+    pub fn min_change(&self) -> u64 {
+        if self.demo { 10_000_000 } else { 100_000_000 }
     }
 
     pub fn has_access(&self) -> bool {

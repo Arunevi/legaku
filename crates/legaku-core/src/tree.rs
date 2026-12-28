@@ -3,8 +3,10 @@
 //! Folder dan berkas besar disimpan satu per satu. Berkas kecil hanya dijumlahkan ke foldernya,
 //! sehingga jutaan berkas tetap muat di memori yang kecil.
 
+use crate::cache::Saved;
+use crate::guard;
+use crate::os;
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
 pub const ROOT: NodeId = 0;
@@ -29,6 +31,11 @@ pub mod flag {
     pub const HOLDS_CLOUD: u16 = 1 << 6;
     /// Ada berkas kecil di dalamnya yang dikunci.
     pub const HOLDS_LOCKED: u16 = 1 << 7;
+    /// Di sini atau di dalamnya ada sesuatu yang mungkin ditolak penjaga, jadi perlu ditelusuri.
+    /// Tanpa tanda ini, penjaga tidak perlu melihat isinya satu per satu.
+    pub const CAREFUL: u16 = 1 << 8;
+    /// Semua tanda yang membuat penjaga menolak.
+    pub const REFUSED: u16 = DENIED | CLOUD | LOCKED | MOUNT | HOLDS_CLOUD | HOLDS_LOCKED;
 }
 
 /// Berkas penanda di sebuah folder. Dipakai untuk mengenali folder proyek.
@@ -79,6 +86,13 @@ pub(crate) struct RawSums {
     pub mtime: i64,
 }
 
+impl RawSums {
+    /// Hanya mencatat bahwa `size` di simpul itu ternyata dipakai bersama nama lain.
+    pub fn sharing(node: u32, size: u64) -> Self {
+        Self { dir: node, flags: 0, markers: 0, size: 0, shared: size, files: 0, mtime: 0 }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct RawPart {
     pub nodes: Vec<RawNode>,
@@ -122,6 +136,7 @@ impl Node {
     }
 }
 
+#[derive(Clone)]
 pub struct Tree {
     nodes: Vec<Node>,
     names: Vec<u8>,
@@ -182,13 +197,73 @@ impl Tree {
             n.shared += s.shared;
             n.files += s.files;
             n.mtime = n.mtime.max(s.mtime);
-            n.own_mtime = s.mtime;
+            n.own_mtime = n.own_mtime.max(s.mtime);
         }
 
         let mut tree = Tree { nodes, names, children: Vec::new(), real_root, shown_root };
         tree.roll_up();
         tree.link_children();
         tree
+    }
+
+    /// Semua simpul dan namanya untuk disimpan. Nama ditulis ulang urut simpulnya, tanpa sisa.
+    pub(crate) fn export(&self) -> (Vec<Saved>, Vec<u8>, [&Path; 2]) {
+        let mut names = Vec::with_capacity(self.names.len());
+        let nodes = self
+            .nodes
+            .iter()
+            .map(|n| {
+                let name_at = names.len() as u32;
+                names.extend_from_slice(self.raw_name(n));
+                Saved {
+                    parent: n.parent,
+                    name_at,
+                    name_len: n.name_len,
+                    flags: n.flags,
+                    markers: n.markers,
+                    size: n.size,
+                    shared: n.shared,
+                    files: n.files,
+                    mtime: n.mtime,
+                    own_mtime: n.own_mtime,
+                    inode: n.inode,
+                }
+            })
+            .collect();
+        (nodes, names, [&self.real_root, &self.shown_root])
+    }
+
+    /// Kebalikan dari [`Tree::export`]. `None` kalau susunannya tidak masuk akal.
+    pub(crate) fn import(saved: Vec<Saved>, names: Vec<u8>, real_root: PathBuf, shown_root: PathBuf) -> Option<Self> {
+        let nodes: Vec<Node> = saved
+            .into_iter()
+            .map(|n| Node {
+                parent: n.parent,
+                name_at: n.name_at,
+                name_len: n.name_len,
+                flags: n.flags,
+                markers: n.markers,
+                depth: 0,
+                size: n.size,
+                shared: n.shared,
+                files: n.files,
+                mtime: n.mtime,
+                own_mtime: n.own_mtime,
+                inode: n.inode,
+                child_at: 0,
+                child_len: 0,
+            })
+            .collect();
+        let mut tree = Tree { nodes, names, children: Vec::new(), real_root, shown_root };
+        tree.link_children();
+        // Setiap simpul harus terjangkau dari akar, supaya tidak ada jalur yang berputar.
+        let mut reached = 0;
+        let mut stack = vec![ROOT];
+        while let Some(id) = stack.pop() {
+            reached += 1;
+            stack.extend_from_slice(tree.children(id));
+        }
+        (reached == tree.nodes.len()).then_some(tree)
     }
 
     /// Menjumlahkan isi dari folder terdalam ke atas.
@@ -208,14 +283,19 @@ impl Tree {
             *slot += 1;
         }
         for &id in order.iter().rev() {
+            let n = &self.nodes[id as usize];
+            if n.has(flag::REFUSED) || guard::name_needs_care(self.raw_name(n)) {
+                self.nodes[id as usize].flags |= flag::CAREFUL;
+            }
             if id == ROOT {
                 continue;
             }
-            let (parent, size, shared, files, mtime) = {
+            let (parent, size, shared, files, mtime, careful) = {
                 let n = &self.nodes[id as usize];
-                (n.parent, n.size, n.shared, n.files, n.mtime)
+                (n.parent, n.size, n.shared, n.files, n.mtime, n.flags & flag::CAREFUL)
             };
             let p = &mut self.nodes[parent as usize];
+            p.flags |= careful;
             p.size += size;
             p.shared += shared;
             p.files = p.files.saturating_add(files);
@@ -270,7 +350,11 @@ impl Tree {
             return self.shown_root.file_name().unwrap_or(self.shown_root.as_os_str());
         }
         let n = self.node(id);
-        OsStr::from_bytes(&self.names[n.name_at as usize..][..n.name_len as usize])
+        // SAFETY: potongan ini persis satu nama utuh yang ditulis pemindai.
+        unsafe { os::name_from_bytes(self.raw_name(n)) }
+    }
+    fn raw_name(&self, n: &Node) -> &[u8] {
+        &self.names[n.name_at as usize..][..n.name_len as usize]
     }
     pub fn shown_root(&self) -> &Path {
         &self.shown_root
@@ -293,6 +377,13 @@ impl Tree {
 
     pub fn child(&self, id: NodeId, name: &OsStr) -> Option<NodeId> {
         self.children(id).iter().copied().find(|&c| self.name(c) == name)
+    }
+
+    /// Seperti [`Tree::child`], tetapi di Windows huruf besar dan kecil dianggap sama.
+    pub fn child_like(&self, id: NodeId, name: &OsStr) -> Option<NodeId> {
+        self.child(id, name).or_else(|| {
+            cfg!(windows).then(|| self.children(id).iter().copied().find(|&c| self.name(c).eq_ignore_ascii_case(name))).flatten()
+        })
     }
 
     pub fn find(&self, path: &Path) -> Option<NodeId> {

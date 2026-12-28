@@ -1,51 +1,93 @@
 name: Rilis
 
-# Jalan saat tag versi dibuat, misalnya v0.1.0, baik lewat git maupun lewat tombol Publish release
+# Jalan saat tag versi dibuat, misalnya v0.2.0, baik lewat git maupun lewat tombol Publish release
 # di GitHub. Catatannya diambil dari docs/rilis/<versi>.md.
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ github.ref_name }}
 
 jobs:
   mac:
-    name: Rakit dan terbitkan untuk Mac
+    name: Rakit untuk Mac
     runs-on: macos-15
     timeout-minutes: 60
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - name: Cocokkan versi
-        run: |
-          versi=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          test "v$versi" = "$TAG"
-          test -f "docs/rilis/$versi.md"
-          echo "VERSI=$versi" >> "$GITHUB_ENV"
+        run: ./scripts/cocokkan-versi.sh "$TAG"
       - name: Tes
         run: cargo test -p legaku-core
       - name: Rakit
         run: ./scripts/rakit.sh
       - name: Pasang dari dmg dan coba buka
-        run: |
-          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/Legaku-$VERSI.dmg"
-          ditto "$RUNNER_TEMP/dmg/Legaku.app" "$RUNNER_TEMP/Legaku.app"
-          hdiutil detach -quiet "$RUNNER_TEMP/dmg"
-          codesign --verify --strict "$RUNNER_TEMP/Legaku.app"
-          LEGAKU_CONTOH="$RUNNER_TEMP/contoh" LEGAKU_PERSEN=5 "$RUNNER_TEMP/Legaku.app/Contents/MacOS/legaku" &
-          pid=$!
-          sleep 15
-          kill -0 $pid
-          kill $pid
+        run: ./scripts/coba-dmg.sh dist/*.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Rakit untuk Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cocokkan versi
+        run: ./scripts/cocokkan-versi.sh "$TAG"
+      - name: Tes
+        shell: pwsh
+        run: cargo test -p legaku-core
+      - name: Rakit
+        run: ./scripts/rakit-windows.sh
+      - name: Pasang, buka, lalu copot
+        shell: pwsh
+        run: ./scripts/coba-pemasang.ps1 (Get-Item dist/*.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  terbitkan:
+    name: Terbitkan
+    needs: [mac, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Terbitkan
         run: |
-          (cd dist && shasum -a 256 "Legaku-$VERSI.dmg" | tee "Legaku-$VERSI.dmg.sha256")
+          versi=${TAG#v}
+          (cd dist && sha256sum Legaku-* > SHA256SUMS && cat SHA256SUMS)
           # Kalau rilisnya dibuat lewat halaman GitHub, tinggal dilengkapi.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "Legaku $VERSI" --notes-file "docs/rilis/$VERSI.md"
+            gh release create "$TAG" --verify-tag --draft --title "Legaku $versi" --notes-file "docs/rilis/$versi.md"
           fi
-          gh release upload "$TAG" "dist/Legaku-$VERSI.dmg" "dist/Legaku-$VERSI.dmg.sha256" --clobber
-          gh release edit "$TAG" --title "Legaku $VERSI" --notes-file "docs/rilis/$VERSI.md"
+          gh release upload "$TAG" dist/Legaku-* dist/SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false --title "Legaku $versi" --notes-file "docs/rilis/$versi.md"
+      - name: Unduh lagi seperti pengguna dan cocokkan isinya
+        run: |
+          mkdir unduhan && cd unduhan
+          cut -c67- ../dist/SHA256SUMS | while read -r nama; do
+            curl -fsSL --retry 5 --retry-all-errors -O "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$nama"
+          done
+          sha256sum -c ../dist/SHA256SUMS

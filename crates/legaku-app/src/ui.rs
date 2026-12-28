@@ -118,6 +118,38 @@ pub fn big_size(bytes: u64, size: f32, color: Hsla) -> Div {
         .child(div().text_size(px(size * 0.5)).line_height(px(size * 1.12)).font_weight(FontWeight::SEMIBOLD).child(unit))
 }
 
+/// Bilah tindakan di bawah layar: ringkasan pilihan di kiri, tombolnya di kanan.
+pub fn action_bar(title: String, text: String, button: Stateful<Div>, t: &Theme) -> Div {
+    div()
+        .flex_none()
+        .h(px(68.))
+        .px(px(32.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .border_t_1()
+        .border_color(t.border)
+        .bg(t.surface)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(div().text_size(px(12.)).text_color(t.text3).child(text)),
+        )
+        .child(button.h(px(38.)))
+}
+
+/// Memotong nama yang panjang di tengah, supaya awal dan jenis berkasnya tetap terbaca.
+pub fn shorten(name: &str, max: usize) -> String {
+    let count = name.chars().count();
+    if count <= max {
+        return name.to_owned();
+    }
+    let (head, tail) = (max * 2 / 3, max - max * 2 / 3 - 1);
+    name.chars().take(head).chain(['…']).chain(name.chars().skip(count - tail)).collect()
+}
+
 /// Isi layar yang bisa digulir, dengan jarak tepi yang sama di semua layar.
 pub fn page(id: &'static str) -> Stateful<Div> {
     div().id(id).size_full().overflow_y_scroll().px(px(32.)).pt(px(28.)).pb(px(32.)).flex().flex_col().gap(px(18.))

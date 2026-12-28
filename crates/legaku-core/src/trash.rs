@@ -1,7 +1,13 @@
-//! Memindahkan ke Tong Sampah. Legaku tidak punya kode yang menghapus permanen.
+//! Memindahkan ke Tong Sampah atau Recycle Bin. Legaku tidak punya kode yang menghapus berkas
+//! pengguna secara permanen.
+
+#[cfg(windows)]
+mod windows;
 
 use crate::guard::{Guard, Refusal, Target};
+use crate::os;
 use crate::system::Apps;
+use crate::words;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +15,8 @@ use std::path::{Path, PathBuf};
 pub trait Bin: Send + Sync {
     /// Memindahkan `path` dan mengembalikan alamat barunya.
     fn put(&self, path: &Path) -> io::Result<PathBuf>;
+    /// Dipanggil setelah barang di alamat itu dikembalikan ke tempat asalnya.
+    fn restored(&self, _trashed: &Path) {}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,7 +29,7 @@ impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Refused(r) => r.fmt(f),
-            Self::System(e) => write!(f, "macOS menolak memindahkannya: {e}"),
+            Self::System(e) => write!(f, "{} menolak memindahkannya: {e}", words::SYSTEM),
         }
     }
 }
@@ -44,9 +52,19 @@ pub fn move_one(guard: &Guard, bin: &dyn Bin, apps: &Apps, target: &Target, owne
     Ok(Moved { target: target.clone(), trashed })
 }
 
-/// Tong Sampah macOS.
-#[cfg(target_os = "macos")]
+/// Tong Sampah macOS atau Recycle Bin Windows.
+#[cfg(any(target_os = "macos", windows))]
 pub struct SystemBin;
+
+#[cfg(windows)]
+impl Bin for SystemBin {
+    fn put(&self, path: &Path) -> io::Result<PathBuf> {
+        windows::put(path)
+    }
+    fn restored(&self, trashed: &Path) {
+        windows::forget(trashed);
+    }
+}
 
 #[cfg(target_os = "macos")]
 impl Bin for SystemBin {
@@ -80,31 +98,11 @@ impl Bin for FolderBin {
                 unique.push(format!(" {n}"));
             }
             let to = self.0.join(unique);
-            match rename_new(path, &to) {
+            match os::rename_new(path, &to) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 other => return other.map(|()| to),
             }
         }
         Err(io::ErrorKind::AlreadyExists.into())
     }
-}
-
-/// `rename` yang gagal kalau tujuannya sudah ada, supaya tidak pernah menimpa apa pun.
-pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let c = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput));
-    let (from, to) = (c(from)?, c(to)?);
-    // SAFETY: kedua alamat diakhiri NUL dan hidup selama panggilan.
-    let result = unsafe {
-        #[cfg(target_os = "macos")]
-        {
-            libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL)
-        }
-        #[cfg(target_os = "linux")]
-        {
-            libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE)
-        }
-    };
-    if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }

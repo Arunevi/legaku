@@ -1,6 +1,10 @@
+pub mod apps;
 mod clean;
+mod copies;
 mod dialog;
 mod explore;
+mod frame;
+mod growth;
 mod history;
 mod sidebar;
 mod start;

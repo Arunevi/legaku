@@ -5,13 +5,16 @@ cd "$(dirname "$0")/.."
 
 versi=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 export MACOSX_DEPLOYMENT_TARGET=13.0
-cargo build --release -p legaku
+# Satu aplikasi untuk Mac dengan Apple Silicon maupun Intel.
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cargo build --release -p legaku --target aarch64-apple-darwin
+cargo build --release -p legaku --target x86_64-apple-darwin
 
 mkdir -p dist
 kerja=$(mktemp -d "${TMPDIR:-/tmp}/legaku-rakit.XXXXXX")
 app="$kerja/isi/Legaku.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$kerja/Legaku.iconset"
-cp target/release/legaku "$app/Contents/MacOS/legaku"
+lipo -create -output "$app/Contents/MacOS/legaku" target/{aarch64,x86_64}-apple-darwin/release/legaku
 sed "s/VERSI/$versi/g" crates/legaku-app/assets/Info.plist > "$app/Contents/Info.plist"
 cp crates/legaku-app/assets/icons/LICENSE "$app/Contents/Resources/Lisensi ikon Lucide.txt"
 
@@ -28,6 +31,6 @@ codesign --force --sign - --identifier com.arunevi.legaku "$app"
 codesign --verify --strict "$app"
 
 ln -s /Applications "$kerja/isi/Applications"
-hdiutil create -quiet -ov -volname Legaku -srcfolder "$kerja/isi" -format UDZO "dist/Legaku-$versi.dmg"
+hdiutil create -quiet -ov -volname Legaku -srcfolder "$kerja/isi" -format UDZO "dist/Legaku-$versi-Mac.dmg"
 ditto "$app" "dist/Legaku.app"
-du -sh "dist/Legaku.app" "dist/Legaku-$versi.dmg"
+du -sh "dist/Legaku.app" "dist/Legaku-$versi-Mac.dmg"
