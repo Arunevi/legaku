@@ -1,30 +1,57 @@
 name: Rilis
 
-# Jalan saat tag versi dibuat, misalnya v0.2.0, baik lewat git maupun lewat tombol Publish release
-# di GitHub. Catatannya diambil dari docs/rilis/<versi>.md.
+# Jalan setiap ada yang digabung ke main, tetapi hanya merilis kalau versi di Cargo.toml belum punya
+# rilis. Jadi untuk merilis cukup naikkan versinya dan tulis docs/rilis/<versi>.md. Tag-nya dibuat di
+# akhir, setelah pemasang kedua sistem lolos tes, supaya tidak pernah ada rilis yang kosong.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: read
+
+concurrency:
+  group: rilis
+  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
-env:
-  TAG: ${{ github.ref_name }}
-
 jobs:
+  versi:
+    name: Cek versi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      versi: ${{ steps.cek.outputs.versi }}
+      baru: ${{ steps.cek.outputs.baru }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cek
+        run: |
+          versi=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [[ $versi =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Tag dicari di daftarnya, jadi gangguan jaringan menggagalkan langkah ini, bukan dianggap belum ada.
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$versi" --jq ".[].ref | select(. == \"refs/tags/v$versi\")")
+          baru=false
+          if [ -z "$tag" ]; then
+            test -f "docs/rilis/$versi.md"
+            baru=true
+          fi
+          echo "Versi $versi, perlu dirilis: $baru" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'versi=%s\nbaru=%s\n' "$versi" "$baru" >> "$GITHUB_OUTPUT"
+
   mac:
     name: Rakit untuk Mac
+    needs: versi
+    if: needs.versi.outputs.baru == 'true'
     runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Cocokkan versi
-        run: ./scripts/cocokkan-versi.sh "$TAG"
       - name: Tes
         run: cargo test -p legaku-core
       - name: Rakit
@@ -39,12 +66,12 @@ jobs:
 
   windows:
     name: Rakit untuk Windows
+    needs: versi
+    if: needs.versi.outputs.baru == 'true'
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Cocokkan versi
-        run: ./scripts/cocokkan-versi.sh "$TAG"
       - name: Tes
         shell: pwsh
         run: cargo test -p legaku-core
@@ -61,13 +88,15 @@ jobs:
 
   terbitkan:
     name: Terbitkan
-    needs: [mac, windows]
+    needs: [versi, mac, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      VERSI: ${{ needs.versi.outputs.versi }}
+      TAG: v${{ needs.versi.outputs.versi }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -76,14 +105,15 @@ jobs:
           merge-multiple: true
       - name: Terbitkan
         run: |
-          versi=${TAG#v}
-          (cd dist && sha256sum Legaku-* > SHA256SUMS && cat SHA256SUMS)
-          # Kalau rilisnya dibuat lewat halaman GitHub, tinggal dilengkapi.
+          cd dist
+          test -f "Legaku-$VERSI-Mac.dmg" && test -f "Legaku-$VERSI-Windows.exe"
+          sha256sum Legaku-* > SHA256SUMS && cat SHA256SUMS
+          # Berkasnya dilengkapi dulu sebagai draf, baru diterbitkan sekaligus dengan tag-nya.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --draft --title "Legaku $versi" --notes-file "docs/rilis/$versi.md"
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Legaku $VERSI" --notes-file "../docs/rilis/$VERSI.md"
           fi
-          gh release upload "$TAG" dist/Legaku-* dist/SHA256SUMS --clobber
-          gh release edit "$TAG" --draft=false --title "Legaku $versi" --notes-file "docs/rilis/$versi.md"
+          gh release upload "$TAG" Legaku-* SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false --latest
       - name: Unduh lagi seperti pengguna dan cocokkan isinya
         run: |
           mkdir unduhan && cd unduhan
