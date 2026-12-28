@@ -1,6 +1,7 @@
 name: Rilis
 
-# Jalan saat tag versi didorong, misalnya v0.1.0. Catatannya diambil dari docs/rilis/<versi>.md.
+# Jalan saat tag versi dibuat, misalnya v0.1.0, baik lewat git maupun lewat tombol Publish release
+# di GitHub. Catatannya diambil dari docs/rilis/<versi>.md.
 on:
   push:
     tags: ["v*"]
@@ -42,5 +43,9 @@ jobs:
       - name: Terbitkan
         run: |
           (cd dist && shasum -a 256 "Legaku-$VERSI.dmg" | tee "Legaku-$VERSI.dmg.sha256")
-          gh release create "$TAG" "dist/Legaku-$VERSI.dmg" "dist/Legaku-$VERSI.dmg.sha256" \
-            --verify-tag --title "Legaku $VERSI" --notes-file "docs/rilis/$VERSI.md"
+          # Kalau rilisnya dibuat lewat halaman GitHub, tinggal dilengkapi.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Legaku $VERSI" --notes-file "docs/rilis/$VERSI.md"
+          fi
+          gh release upload "$TAG" "dist/Legaku-$VERSI.dmg" "dist/Legaku-$VERSI.dmg.sha256" --clobber
+          gh release edit "$TAG" --title "Legaku $VERSI" --notes-file "docs/rilis/$VERSI.md"
