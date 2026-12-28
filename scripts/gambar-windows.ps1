@@ -14,6 +14,8 @@ public static class Jendela {
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out Kotak k, int n);
 }
 "@
+# Layar bawaan mesin CI kecil sekali, jadi jendelanya terpotong.
+try { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction Stop } catch { try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Ukuran layar tidak bisa diubah: $_" } }
 [Jendela]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Hasil | Out-Null
 $kerja = Join-Path $env:RUNNER_TEMP "legaku-gambar"

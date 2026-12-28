@@ -19,6 +19,8 @@ pub struct Found {
     pub at: i64,
     /// Yang dipindahkan ke Tong Sampah sejak dipindai.
     pub moved: u64,
+    /// Dibuka dari hasil yang disimpan, jadi isi folder bisa sudah berubah.
+    pub saved: bool,
 }
 
 /// Semua yang berubah kalau ada barang yang dipindahkan atau dikembalikan.
@@ -46,7 +48,7 @@ impl Derived {
 impl Found {
     pub fn new(tree: Tree, config: &Config, guard: &Guard, at: i64) -> Self {
         let derived = Derived::new(&tree, config, guard);
-        Self { tree: Arc::new(tree), derived, at, moved: 0 }
+        Self { tree: Arc::new(tree), derived, at, moved: 0, saved: false }
     }
 
     pub fn of(&self, level: Level) -> impl Iterator<Item = &Suggestion> {

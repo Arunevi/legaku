@@ -2,10 +2,10 @@
 
 ## Yang dijanjikan ke pengguna
 
-1. Legaku tidak pernah menghapus permanen. Semua masuk Tong Sampah, dan yang mengosongkannya selalu pengguna sendiri lewat Finder.
+1. Legaku tidak pernah menghapus permanen. Semua masuk Tong Sampah atau Recycle Bin, dan yang mengosongkannya selalu pengguna sendiri.
 2. Setiap saran punya alasan dan akibatnya, dalam bahasa sehari-hari.
 3. Yang tercentang otomatis hanya berkas yang dibuat ulang sendiri oleh aplikasinya.
-4. Isi berkas tidak dibaca dan tidak ada yang dikirim ke internet.
+4. Isi berkas hanya dibaca saat pengguna mencari berkas kembar, dan tidak ada yang dikirim ke internet.
 
 ## Tiga golongan saran
 
@@ -22,7 +22,33 @@ Semua ada di `legaku-core/src/guard.rs` dan `trash.rs`, terpisah dari aturan sar
 - **Daftar izin.** Di luar folder rumah semuanya ditolak. Di dalam `Library` dan folder tersembunyi hanya tempat yang sudah dikenal yang boleh.
 - **Selalu ditolak:** kunci dan sandi, perpustakaan foto/musik/video, bagian dalam paket dan `.git`, iCloud Drive dan layanan awan lain, yang dikunci macOS, disk lain, dan folder yang isinya tidak bisa dilihat.
 - **Diperiksa ulang tepat sebelum dipindahkan:** barangnya masih sama (nomor inode, jenis, dan tanggalnya), bukan symlink, tidak ada symlink di jalurnya, dan aplikasi pemiliknya tertutup.
-- **Bisa dikembalikan.** Setiap pemindahan dicatat di `~/Library/Application Support/Legaku/riwayat.jsonl`. Mengembalikan tidak pernah menimpa berkas lain.
+- **Bisa dikembalikan.** Setiap pemindahan dicatat di `~/Library/Application Support/Legaku/riwayat.jsonl` (Windows: `%LOCALAPPDATA%\Legaku`). Mengembalikan tidak pernah menimpa berkas lain.
+
+Dua fitur boleh menyentuh tempat yang biasanya ditolak, masing-masing lewat pintu pemeriksaannya sendiri:
+
+- **Copot aplikasi** hanya untuk aplikasi pihak ketiga di folder Applications, dan sisanya hanya di tempat yang namanya persis milik aplikasi itu. Aplikasi bawaan sistem, aplikasi yang sedang terbuka, dan data yang dipakai bersama aplikasi lain ditolak.
+- **Berkas kembar** membandingkan isi kedua berkas dari awal sampai akhir sekali lagi tepat sebelum salinannya dipindahkan. Kalau yang disimpan sudah hilang atau berubah, pemindahannya batal.
+
+## Berkas kembar, dari yang murah ke yang mahal
+
+1. Kelompokkan menurut ukuran. Ini sudah diketahui dari pemindaian, jadi tidak ada yang dibaca.
+2. Baca sedikit di awal, tengah, dan akhir berkas yang ukurannya sama.
+3. Baca seluruh isinya hanya untuk yang masih sama.
+
+Yang dicari hanya berkas mulai 1 MB di folder pribadi. Hard link dan salinan APFS yang berbagi blok tidak dihitung kembar, karena memindahkannya tidak melegakan apa pun.
+
+## Yang bertambah
+
+Setiap selesai memindai, ukuran folder disimpan sebagai jejak kecil di komputer sendiri. Layar ini membandingkan jejak lama dengan hasil terbaru. Yang disimpan hanya nama folder dan ukurannya.
+
+Hasil pindai terakhir juga disimpan, jadi saat dibuka lagi angkanya langsung tampil dan pemindaian baru berjalan di belakangnya. Sebelum hasil baru itu selesai, tidak ada yang bisa dipindahkan.
+
+## Windows
+
+- **Memindai** memakai `NtOpenFile` relatif ke folder induknya dan `GetFileInformationByHandleEx`, yang memberi nama, ukuran di disk, dan nomor berkas sekaligus. Junction dan symlink tidak diikuti.
+- **Memindahkan** memakai `IFileOperation`. Kalau Windows bermaksud menghapus permanen, misalnya karena Recycle Bin dimatikan atau berkasnya terlalu besar, pemindahannya dibatalkan sebelum terjadi.
+- **Mencopot** menjalankan pencopot resmi milik aplikasinya. Setelah itu barulah sisa datanya ditawarkan untuk dipindahkan. Aplikasi dari Microsoft Store dicopot lewat Pengaturan.
+- **OneDrive** dan layanan awan lain hanya bisa dilihat ukurannya, tidak bisa dipindahkan dari Legaku.
 
 ## Menghitung ukuran dengan jujur
 
@@ -34,7 +60,7 @@ Semua ada di `legaku-core/src/guard.rs` dan `trash.rs`, terpisah dari aturan sar
 ## Pilihan teknologi
 
 - **Rust seluruhnya, tampilan memakai GPUI** (kerangka dari editor Zed). Dibanding Tauri: tidak ada webview dan tidak ada JavaScript, jadi lebih hemat memori dan tidak ada jembatan antara mesin dan tampilan. Dibanding egui: huruf dan tata letaknya lebih halus di Mac. Dibanding AppKit langsung: tampilannya bisa dicoba di Linux. Kekurangannya, GPUI belum versi 1.0, jadi versinya dikunci.
-- **`getattrlistbulk`** membaca ratusan nama beserta ukurannya dalam satu panggilan, dibagi ke banyak pekerja tanpa kunci bersama.
+- **`getattrlistbulk`** (Mac) membaca ratusan nama beserta ukurannya dalam satu panggilan, dibagi ke banyak pekerja tanpa kunci bersama.
 - **Pohon padat.** Hanya folder dan berkas mulai 1 MB yang disimpan satu per satu. Sisanya dijumlahkan ke foldernya.
 
 ## Mencoba tanpa menyentuh berkas asli

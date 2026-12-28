@@ -15,9 +15,9 @@
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-	<key>NSDesktopFolderUsageDescription</key><string>Legaku menghitung ukuran berkas di Desktop. Isinya tidak dibaca.</string>
-	<key>NSDocumentsFolderUsageDescription</key><string>Legaku menghitung ukuran berkas di Dokumen. Isinya tidak dibaca.</string>
-	<key>NSDownloadsFolderUsageDescription</key><string>Legaku mencari berkas pemasang lama di Unduhan. Isinya tidak dibaca.</string>
+	<key>NSDesktopFolderUsageDescription</key><string>Legaku menghitung ukuran berkas di Desktop. Isinya hanya dibaca saat mencari berkas kembar, dan tidak dikirim ke mana pun.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Legaku menghitung ukuran berkas di Dokumen. Isinya hanya dibaca saat mencari berkas kembar, dan tidak dikirim ke mana pun.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Legaku mencari berkas pemasang lama di Unduhan. Isinya hanya dibaca saat mencari berkas kembar, dan tidak dikirim ke mana pun.</string>
 	<key>NSRemovableVolumesUsageDescription</key><string>Legaku tidak memindai disk luar.</string>
 </dict>
 </plist>

@@ -44,12 +44,8 @@ pub fn open(path: &Path, parent: Option<&OwnedHandle>) -> io::Result<OwnedHandle
             &attributes,
             &mut status,
             (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0,
-            (FILE_DIRECTORY_FILE
-                | FILE_SYNCHRONOUS_IO_NONALERT
-                | FILE_OPEN_FOR_BACKUP_INTENT
-                | FILE_OPEN_REPARSE_POINT
-                | FILE_OPEN_NO_RECALL)
-                .0,
+            // FILE_DIRECTORY_FILE sengaja tidak ada: Windows menolaknya bersama FILE_OPEN_NO_RECALL.
+            (FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_OPEN_NO_RECALL).0,
         )
         .ok()
         .map_err(|e| io::Error::from_raw_os_error(RtlNtStatusToDosError(NTSTATUS(e.code().0 & !0x1000_0000)) as i32))?;

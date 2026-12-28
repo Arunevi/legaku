@@ -48,6 +48,8 @@ jobs:
         with:
           name: Legaku-Mac
           path: dist/*.dmg
+      - name: Pasang dari dmg dan coba buka
+        run: ./scripts/coba-dmg.sh dist/*.dmg
       - name: Buka dan ambil gambarnya dengan data contoh
         run: ./scripts/gambar.sh docs/gambar
       - name: Simpan gambar

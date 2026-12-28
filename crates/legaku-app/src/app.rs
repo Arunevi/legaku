@@ -280,7 +280,8 @@ impl Legaku {
             let found = work.await;
             this.update(cx, |this, cx| {
                 this.phase = Phase::Welcome;
-                if let Some(found) = found {
+                if let Some(mut found) = found {
+                    found.saved = true;
                     this.show(found, cx);
                 }
                 if this.has_access || this.found.is_some() {
@@ -647,7 +648,7 @@ impl Legaku {
     }
 
     fn ask_with(&mut self, title: String, text: String, action: String, items: Vec<PlanItem>, cx: &mut Context<Self>) {
-        if items.is_empty() || self.dialog.is_some() {
+        if items.is_empty() || self.dialog.is_some() || self.must_wait(cx) {
             return;
         }
         let home = self.guard.home();
@@ -657,6 +658,22 @@ impl Legaku {
         self.menu = None;
         self.dialog = Some(Dialog::Confirm { title, text, items, warn_icloud, action });
         cx.notify();
+    }
+
+    /// Hasil yang disimpan hanya untuk dilihat. Isi folder bisa sudah berubah sejak itu, jadi memindahkan
+    /// menunggu pemindaian yang baru.
+    fn must_wait(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.found.as_ref().is_some_and(|f| f.saved) {
+            return false;
+        }
+        self.menu = None;
+        if self.scanning.is_some() {
+            self.say("Tunggu sebentar, angkanya sedang diperbarui.", "refresh-cw", cx);
+        } else {
+            self.say("Angkanya sudah lama. Legaku memindai dulu, lalu coba lagi.", "refresh-cw", cx);
+            self.start_scan(cx);
+        }
+        true
     }
 
     // ---------- Berkas kembar ----------
@@ -774,7 +791,7 @@ impl Legaku {
     // ---------- Aplikasi ----------
 
     pub fn ask_uninstall(&mut self, app: &Installed, cx: &mut Context<Self>) {
-        if self.dialog.is_some() || app.allowed.is_err() {
+        if self.dialog.is_some() || app.allowed.is_err() || self.must_wait(cx) {
             return;
         }
         let picked = app.leftovers.iter().filter(|l| l.sure).map(|l| l.target.path.clone()).collect();

@@ -31,6 +31,8 @@ impl Legaku {
                     return d.child(card(&t).p(px(36.)).flex().flex_col().items_center().gap(px(12.)).child(tile("history", 44., t.text3, t.track)).child(note("Belum ada yang dipindahkan.", &t)));
                 }
                 d.child(card(&t).p(px(6.)).flex().flex_col().children(records.iter().enumerate().rev().take(SHOWN).map(|(i, r)| {
+                    let place = self.friendly(&r.path);
+                    let title = if r.title == place { name_of(&r.path) } else { r.title.clone() };
                     let state = self.states.get(i).copied().unwrap_or(State::Emptied);
                     let (label, color) = match state {
                         State::InTrash => (in_bin, t.text2),
@@ -51,8 +53,8 @@ impl Legaku {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().truncate().font_weight(FontWeight::MEDIUM).child(r.title.clone()))
-                                .child(div().truncate().text_size(px(12.)).text_color(t.text3).child(self.friendly(&r.path))),
+                                .child(div().truncate().font_weight(FontWeight::MEDIUM).child(title))
+                                .child(div().truncate().text_size(px(12.)).text_color(t.text3).child(place)),
                         )
                         .child(div().w(px(90.)).flex_none().text_size(px(12.)).text_color(t.text3).child(fmt::ago(r.time, now())))
                         .child(div().w(px(130.)).flex_none().text_size(px(12.)).text_color(color).child(label))
@@ -84,4 +86,9 @@ impl Legaku {
         menu = menu.line().item("Salin alamat asalnya", "clipboard-copy", move |this, _, cx| this.copy_text(path.clone(), "Alamatnya", cx));
         self.open_menu(menu, cx);
     }
+}
+
+/// Salinan berkas dicatat dengan alamatnya, jadi di daftar cukup namanya supaya tidak tertulis dua kali.
+fn name_of(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
