@@ -24,7 +24,13 @@ impl Part {
             Part::Documents => "Dokumen dan unduhan",
             Part::Projects => "Koding dan folder lain",
             Part::AppData => "Data aplikasi",
-            Part::System => "macOS dan lainnya",
+            Part::System => {
+                if cfg!(windows) {
+                    "Windows dan lainnya"
+                } else {
+                    "macOS dan lainnya"
+                }
+            }
         }
     }
 }
@@ -34,8 +40,12 @@ pub fn parts(tree: &Tree, home: &Path, disk: &Disk) -> [(Part, u64); 6] {
     let mut sizes = [0u64; 6];
     let mut add = |part: Part, size: u64| sizes[part as usize] += size;
 
-    if let Some(apps) = tree.find(Path::new("/Applications")) {
-        add(Part::Apps, tree.node(apps).size);
+    let app_folders: &[&str] = if cfg!(windows) { &["C:\\Program Files", "C:\\Program Files (x86)"] } else { &["/Applications"] };
+    for folder in app_folders {
+        // Folder rumah contoh juga punya "Applications", tetapi itu dihitung di bawah.
+        if let Some(apps) = tree.find(Path::new(folder)) {
+            add(Part::Apps, tree.node(apps).size);
+        }
     }
     if let Some(home) = tree.find(home) {
         for &c in tree.children(home) {
@@ -45,7 +55,7 @@ pub fn parts(tree: &Tree, home: &Path, disk: &Disk) -> [(Part, u64); 6] {
             }
             let part = match tree.name(c).to_str().unwrap_or("") {
                 "Applications" => Part::Apps,
-                "Pictures" | "Movies" | "Music" => Part::Media,
+                "Pictures" | "Movies" | "Videos" | "Music" => Part::Media,
                 "Documents" | "Desktop" | "Downloads" => Part::Documents,
                 "Library" => {
                     // Alat Xcode bisa puluhan GB dan bukan data aplikasi biasa.
@@ -54,7 +64,8 @@ pub fn parts(tree: &Tree, home: &Path, disk: &Disk) -> [(Part, u64); 6] {
                     add(Part::AppData, n.size.saturating_sub(dev));
                     continue;
                 }
-                ".Trash" => Part::System,
+                "AppData" => Part::AppData,
+                ".Trash" | "$Recycle.Bin" => Part::System,
                 _ => Part::Projects,
             };
             add(part, n.size);
@@ -80,7 +91,9 @@ pub fn biggest_folders(tree: &Tree, home: &Path, limit: usize) -> Vec<NodeId> {
         let first = tree.children(id).first().map(|&c| tree.node(c));
         let package = Path::new(tree.name(id)).extension().is_some();
         match first {
-            Some(c) if !package && c.is_dir() && (c.size * 10 >= n.size * 8 || tree.name(id) == "Library") => {
+            Some(c)
+                if !package && c.is_dir() && (c.size * 10 >= n.size * 8 || tree.name(id) == "Library" || tree.name(id) == "AppData") =>
+            {
                 queue.extend_from_slice(tree.children(id))
             }
             _ => found.push(id),

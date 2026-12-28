@@ -7,14 +7,15 @@
 mod generic;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
+use crate::os;
 use crate::tree::{BIG_FILE, INDEX_BITS, NO_PARENT, PART_BITS, RawNode, RawPart, RawSums, Tree, flag, marker};
 use crossbeam_deque::{Injector, Steal, Stealer, Worker};
-use std::collections::HashSet;
-use std::ffi::OsStr;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -27,12 +28,14 @@ pub struct Options {
     /// Alamat yang ditampilkan untuk folder itu. Di Mac, `/System/Volumes/Data` dikenal sebagai `/`.
     pub shown_root: PathBuf,
     pub threads: usize,
+    /// Memakai pembaca bawaan Rust, bukan cara cepat milik sistemnya. Hanya untuk membandingkan kecepatan.
+    pub plain: bool,
 }
 
 impl Options {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
-        Self { shown_root: root.clone(), root, threads: default_threads() }
+        Self { shown_root: root.clone(), root, threads: default_threads(), plain: false }
     }
 }
 
@@ -73,6 +76,7 @@ pub(crate) struct Entry<'a> {
     pub size: u64,
     /// Bagian yang dipakai bersama salinan APFS.
     pub shared: u64,
+    /// Berapa nama yang menunjuk ke berkas ini. Nol berarti sistemnya tidak memberi tahu.
     pub links: u32,
     pub inode: u64,
     pub mtime: i64,
@@ -95,16 +99,63 @@ struct Job {
 
 /// Berkas dengan banyak nama (hard link) hanya boleh dihitung sekali.
 struct Links {
-    shards: Vec<Mutex<HashSet<u64>>>,
+    /// Nomor berkas ke simpul tempat ia pertama kali ditemukan.
+    shards: Vec<Mutex<HashMap<u64, First, BuildHasherDefault<Spread>>>>,
+}
+
+struct First {
+    node: u32,
+    /// Nama keduanya sudah pernah ditemukan.
+    again: bool,
+}
+
+/// Nomor berkas sudah unik, jadi cukup disebar dengan satu perkalian.
+#[derive(Default)]
+struct Spread(u64);
+
+impl Hasher for Spread {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("kuncinya selalu u64")
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = spread(n);
+    }
+}
+
+fn spread(n: u64) -> u64 {
+    let n = n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    n ^ (n >> 32)
+}
+
+enum Seen {
+    First,
+    /// Nama kedua. Simpul pertamanya perlu dicatat berbagi ruang.
+    Second(u32),
+    Later,
 }
 
 impl Links {
     fn new() -> Self {
         Self { shards: (0..64).map(|_| Mutex::default()).collect() }
     }
-    fn first_time(&self, inode: u64) -> bool {
-        let shard = (inode.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize;
-        self.shards[shard].lock().unwrap().insert(inode)
+    fn see(&self, inode: u64, node: u32) -> Seen {
+        use std::collections::hash_map::Entry::{Occupied, Vacant};
+        // Bit tengah, supaya tidak sama dengan bit yang dipakai HashMap di dalamnya.
+        let shard = (spread(inode) >> 40) as usize % self.shards.len();
+        match self.shards[shard].lock().unwrap().entry(inode) {
+            Vacant(v) => {
+                v.insert(First { node, again: false });
+                Seen::First
+            }
+            Occupied(mut o) if !o.get().again => {
+                o.get_mut().again = true;
+                Seen::Second(o.get().node)
+            }
+            Occupied(_) => Seen::Later,
+        }
     }
 }
 
@@ -116,11 +167,12 @@ struct Shared<'a> {
     pending: AtomicUsize,
     links: Links,
     device: u64,
+    plain: bool,
 }
 
 pub fn scan(options: &Options, progress: &Arc<Progress>) -> io::Result<Tree> {
-    let meta = std::fs::symlink_metadata(&options.root)?;
-    if !meta.is_dir() {
+    let meta = os::meta(&options.root)?;
+    if !meta.is_dir {
         return Err(io::Error::new(io::ErrorKind::NotADirectory, "yang dipindai harus folder"));
     }
     #[cfg(target_os = "macos")]
@@ -134,7 +186,8 @@ pub fn scan(options: &Options, progress: &Arc<Progress>) -> io::Result<Tree> {
         stealers: workers.iter().map(Worker::stealer).collect(),
         pending: AtomicUsize::new(1),
         links: Links::new(),
-        device: meta.dev(),
+        device: meta.dev,
+        plain: options.plain,
     };
 
     let mut root_part = RawPart::default();
@@ -148,7 +201,7 @@ pub fn scan(options: &Options, progress: &Arc<Progress>) -> io::Result<Tree> {
         shared: 0,
         files: 0,
         mtime: 0,
-        inode: meta.ino(),
+        inode: meta.inode,
     });
     shared.queue.push(Job { path: options.root.clone(), node: 0, depth: 0 });
 
@@ -182,7 +235,7 @@ struct Crew<'a> {
 
 impl Crew<'_> {
     fn run(mut self) -> RawPart {
-        let mut buffer = vec![0u8; 128 * 1024];
+        let mut buffer = vec![0u64; 16 * 1024];
         let mut idle = 0u32;
         loop {
             if self.shared.progress.cancelled() {
@@ -224,7 +277,7 @@ impl Crew<'_> {
         })
     }
 
-    fn read(&mut self, job: Job, buffer: &mut [u8]) {
+    fn read(&mut self, job: Job, buffer: &mut [u64]) {
         let progress = self.shared.progress;
         self.tick = self.tick.wrapping_add(1);
         if self.tick % 64 == 1
@@ -235,7 +288,8 @@ impl Crew<'_> {
 
         // Berkas kecil dijumlahkan dulu di sini, lalu ditulis sekaligus ke simpul foldernya.
         let mut here = Sums::default();
-        let result = read_dir(&job.path, self.shared.device, buffer, &mut |entry| self.take(&job, entry, &mut here));
+        let (device, plain) = (self.shared.device, self.shared.plain);
+        let result = read_dir(&job.path, device, plain, buffer, &mut |entry| self.take(&job, entry, &mut here));
 
         let extra = match result {
             Ok(()) => 0,
@@ -271,24 +325,41 @@ impl Crew<'_> {
             // Folder iCloud yang belum diunduh tidak boleh dibuka: membukanya bisa memicu unduhan.
             if entry.flags & (flag::CLOUD | flag::MOUNT) == 0 && job.depth < u16::MAX - 2 {
                 self.shared.pending.fetch_add(1, SeqCst);
-                self.queue.push(Job { path: job.path.join(OsStr::from_bytes(entry.name)), node: id, depth: job.depth + 1 });
+                // SAFETY: namanya baru saja ditulis oleh pembaca folder.
+                let name = unsafe { os::name_from_bytes(entry.name) };
+                self.queue.push(Job { path: job.path.join(name), node: id, depth: job.depth + 1 });
             }
             return;
         }
 
         here.markers |= marker::of(entry.name);
         here.all_files += 1;
-        if entry.links > 1 {
-            if self.shared.links.first_time(entry.inode) {
-                shared = size;
-            } else {
-                (size, shared) = (0, 0);
+        let mut big = entry.kind == Kind::File && size >= BIG_FILE;
+        let node = big.then(|| self.push(job, &entry, size, shared, 1));
+        if entry.links != 1 && size > 0 {
+            match self.shared.links.see(entry.inode, node.unwrap_or(job.node)) {
+                // Namanya pasti lebih dari satu: kalau yang ini dihapus, ruangnya belum tentu lega.
+                Seen::First if entry.links > 1 => shared = size,
+                Seen::First => {}
+                Seen::Second(first) => {
+                    if entry.links == 0 {
+                        self.part.sums.push(RawSums::sharing(first, size));
+                    }
+                    (size, shared) = (0, 0);
+                }
+                Seen::Later => (size, shared) = (0, 0),
+            }
+            if big && size == 0 {
+                // Nama lain dari berkas yang sudah ada tidak perlu kotak sendiri.
+                self.part.nodes.pop();
+                self.part.names.truncate(self.part.names.len() - entry.name.len());
+                big = false;
+            } else if big {
+                self.part.nodes.last_mut().expect("baru saja ditambahkan").shared = shared;
             }
         }
         here.all_bytes += size;
-        if entry.kind == Kind::File && size >= BIG_FILE {
-            self.push(job, &entry, size, shared, 1);
-        } else {
+        if !big {
             here.size += size;
             here.shared += shared;
             here.files += 1;
@@ -336,12 +407,19 @@ struct Sums {
     all_bytes: u64,
 }
 
-fn read_dir(path: &Path, device: u64, buffer: &mut [u8], each: &mut dyn FnMut(Entry)) -> io::Result<()> {
+fn read_dir(path: &Path, device: u64, plain: bool, buffer: &mut [u64], each: &mut dyn FnMut(Entry)) -> io::Result<()> {
+    if plain {
+        return generic::read_dir(path, device, each);
+    }
     #[cfg(target_os = "macos")]
     {
         macos::read_dir(path, device, buffer, each)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        windows::read_dir(path, buffer, each)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = buffer;
         generic::read_dir(path, device, each)

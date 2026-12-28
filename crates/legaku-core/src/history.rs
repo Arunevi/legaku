@@ -1,10 +1,11 @@
 //! Catatan semua yang pernah dipindahkan, supaya bisa dikembalikan.
 
-use crate::trash::{Moved, rename_new};
+use crate::os;
+use crate::trash::{Bin, Moved};
+use crate::words;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -72,8 +73,8 @@ impl History {
         if record.restored {
             return State::Restored;
         }
-        match fs::symlink_metadata(&record.trashed) {
-            Ok(m) if m.ino() == record.inode => State::InTrash,
+        match os::meta(&record.trashed) {
+            Ok(m) if m.inode == record.inode => State::InTrash,
             // Tanpa izin penuh, macOS bisa menolak mengintip Tong Sampah. Itu bukan berarti kosong.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => State::InTrash,
             _ => State::Emptied,
@@ -81,20 +82,21 @@ impl History {
     }
 
     /// Mengembalikan barang ke tempat asalnya. Tidak pernah menimpa sesuatu yang sudah ada di sana.
-    pub fn restore(&mut self, index: usize) -> Result<PathBuf, String> {
+    pub fn restore(&mut self, index: usize, bin: &dyn Bin) -> Result<PathBuf, String> {
         let record = self.records.get_mut(index).ok_or("Catatannya tidak ditemukan.")?;
         match Self::state(record) {
             State::Restored => return Err("Ini sudah dikembalikan.".into()),
-            State::Emptied => return Err("Ini sudah tidak ada di Tong Sampah, jadi tidak bisa dikembalikan.".into()),
+            State::Emptied => return Err(words::fill("Ini sudah tidak ada di {sampah}, jadi tidak bisa dikembalikan.")),
             State::InTrash => {}
         }
         if let Some(parent) = record.path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("Folder asalnya tidak bisa dibuat: {e}"))?;
         }
-        rename_new(&record.trashed, &record.path).map_err(|e| match e.kind() {
-            io::ErrorKind::AlreadyExists => "Di tempat asalnya sudah ada yang bernama sama. Ambil lewat Tong Sampah di Finder.".to_owned(),
-            _ => format!("macOS menolak mengembalikannya: {e}"),
+        os::rename_new(&record.trashed, &record.path).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => words::fill("Di tempat asalnya sudah ada yang bernama sama. Ambil lewat {sampah} di {berkas}."),
+            _ => format!("{} menolak mengembalikannya: {e}", words::SYSTEM),
         })?;
+        bin.restored(&record.trashed);
         record.restored = true;
         let path = record.path.clone();
         self.save().map_err(|e| format!("Sudah dikembalikan, tetapi riwayatnya gagal disimpan: {e}"))?;

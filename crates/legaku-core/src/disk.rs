@@ -12,6 +12,7 @@ pub struct Disk {
 }
 
 impl Disk {
+    #[cfg(unix)]
     pub fn read(path: &Path) -> io::Result<Self> {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
@@ -28,6 +29,16 @@ impl Disk {
         let (block, blocks, free) = (s.f_frsize as u64, s.f_blocks as u64, s.f_bavail as u64);
         let free = free * block;
         Ok(Self { total: blocks * block, free, purgeable: important_free(path).map_or(0, |i| i.saturating_sub(free)) })
+    }
+
+    #[cfg(windows)]
+    pub fn read(path: &Path) -> io::Result<Self> {
+        use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let name = crate::os::wide(path);
+        let (mut free, mut total) = (0, 0);
+        // SAFETY: nama diakhiri NUL dan kedua angka milik kita.
+        unsafe { GetDiskFreeSpaceExW(windows::core::PCWSTR(name.as_ptr()), Some(&mut free), Some(&mut total), None) }?;
+        Ok(Self { total, free, purgeable: 0 })
     }
 
     pub fn used(&self) -> u64 {
@@ -49,7 +60,7 @@ fn important_free(path: &Path) -> Option<u64> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn important_free(_: &Path) -> Option<u64> {
     None
 }

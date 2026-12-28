@@ -1,0 +1,74 @@
+name: Periksa
+
+on:
+  push:
+    branches: [main, "dev/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: periksa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mesin:
+    name: Tes mesin (${{ matrix.nama }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nama: Mac, os: macos-15 }
+          - { nama: Windows, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tes
+        run: cargo test -p legaku-core --no-fail-fast
+      - name: Coba semua mesinnya di komputer sungguhan (hanya membaca)
+        run: cargo run --release -p legaku-core --example saran
+
+  kecepatan:
+    name: Kecepatan (${{ matrix.nama }})
+    if: contains(github.event.head_commit.message, '[ukur]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nama: Mac, os: macos-15, folder: /System/Volumes/Data }
+          - { nama: Windows, os: windows-2025, folder: 'C:\' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rakit versi ini dan versi 0.1.0
+        run: |
+          cargo build --release -p legaku-core --example ukur
+          mkdir -p "$RUNNER_TEMP/banding"
+          cp target/release/examples/ukur* "$RUNNER_TEMP/banding/"
+          if [ "$RUNNER_OS" = macOS ]; then
+            git worktree add "$RUNNER_TEMP/lama" 4a9e739
+            (cd "$RUNNER_TEMP/lama" && cargo build --release -p legaku-core --example ukur --target-dir "$RUNNER_TEMP/lama-target")
+          fi
+      - name: Ukur bergantian di folder yang sama
+        run: |
+          baru="$RUNNER_TEMP/banding/ukur"
+          for putaran in 1 2 3; do
+            echo "== putaran $putaran"
+            if [ "$RUNNER_OS" = macOS ]; then
+              echo "versi 0.1.0"; "$RUNNER_TEMP/lama-target/release/examples/ukur" '${{ matrix.folder }}' | grep -v ' du:'
+            else
+              echo "cara biasa"; "$baru" --biasa '${{ matrix.folder }}'
+            fi
+            echo "versi ini"; "$baru" '${{ matrix.folder }}'
+          done

@@ -75,7 +75,7 @@ pub fn never_download_from_icloud() {
     }
 }
 
-pub fn read_dir(path: &Path, device: u64, buffer: &mut [u8], each: &mut dyn FnMut(Entry)) -> io::Result<()> {
+pub fn read_dir(path: &Path, device: u64, buffer: &mut [u64], each: &mut dyn FnMut(Entry)) -> io::Result<()> {
     let c_path = CString::new(path.as_os_str().as_bytes()).map_err(|_| io::ErrorKind::InvalidInput)?;
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     // SAFETY: c_path diakhiri NUL; fd yang sah langsung dipegang OwnedFd.
@@ -103,16 +103,11 @@ pub fn read_dir(path: &Path, device: u64, buffer: &mut [u8], each: &mut dyn FnMu
     };
 
     let mut first = true;
+    let size = size_of_val(buffer);
     loop {
         // SAFETY: list dan buffer hidup selama panggilan, panjangnya sesuai.
         let n = unsafe {
-            getattrlistbulk(
-                fd.as_raw_fd(),
-                (&raw mut list).cast(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                FSOPT_ATTR_CMN_EXTENDED as u64,
-            )
+            getattrlistbulk(fd.as_raw_fd(), (&raw mut list).cast(), buffer.as_mut_ptr().cast(), size, FSOPT_ATTR_CMN_EXTENDED as u64)
         };
         match n {
             0 => return Ok(()),
@@ -127,7 +122,8 @@ pub fn read_dir(path: &Path, device: u64, buffer: &mut [u8], each: &mut dyn FnMu
             }
             n => {
                 first = false;
-                let mut rest = &buffer[..];
+                // SAFETY: buffer sebanyak `size` byte milik kita, dan u8 boleh membaca isi apa pun.
+                let mut rest = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), size) };
                 for _ in 0..n {
                     let Some(length) = Reader(rest).u32().map(|l| l as usize) else { break };
                     if length < 24 || length > rest.len() {
