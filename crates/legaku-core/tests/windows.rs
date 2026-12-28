@@ -14,7 +14,7 @@ use legaku_core::system::{Apps, RunningApp};
 use legaku_core::trash::{SystemBin, move_one};
 use legaku_core::tree::ROOT;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use umum::*;
 use windows_registry::CURRENT_USER;
@@ -212,31 +212,59 @@ fn recycle_bin_pindah_dan_kembali() {
 fn tidak_pernah_menghapus_permanen() {
     let _turn = BIN.lock().unwrap_or_else(|e| e.into_inner());
     let h = Home::new();
-    let target = target_now(&h.text("Downloads/jangan-hilang.txt", "penting"));
-    let folder = target_now(h.text("Downloads/folder/jangan-hilang.txt", "penting").parent().unwrap());
-
-    let place = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
-    let volume = volume_id(&h.home);
-    let key = CURRENT_USER.create(format!(r"{place}\{volume}")).unwrap();
-    let before = (key.get_u32("NukeOnDelete").ok(), key.get_u32("MaxCapacity").ok());
-    key.set_u32("NukeOnDelete", 1).unwrap();
-    key.set_u32("MaxCapacity", before.1.unwrap_or(5000)).unwrap();
-    let results: Vec<_> =
-        [&target, &folder].iter().map(|t| move_one(&h.guard(), &SystemBin, &Apps::default(), t, None).map_err(|e| e.to_string())).collect();
-    // Dikembalikan seperti semula sebelum diperiksa.
-    match before.0 {
-        Some(v) => key.set_u32("NukeOnDelete", v).unwrap(),
-        None => key.remove_value("NukeOnDelete").unwrap(),
-    }
-    for (t, r) in [&target, &folder].iter().zip(results) {
+    let targets = [
+        target_now(&h.text("Downloads/jangan-hilang.txt", "penting")),
+        target_now(h.text("Downloads/folder/jangan-hilang.txt", "penting").parent().unwrap()),
+    ];
+    // Recycle Bin dimatikan.
+    for (t, r) in targets.iter().zip(with_bin(&h, 1, 5000, || targets.iter().map(|t| put(&h, t)).collect::<Vec<_>>())) {
         let e = r.expect_err("seharusnya ditolak");
         assert!(e.contains("Recycle Bin"), "{e}");
         assert!(t.path.exists(), "{} hilang", t.path.display());
     }
-    assert_eq!(fs::read_to_string(&target.path).unwrap(), "penting");
+    assert_eq!(fs::read_to_string(&targets[0].path).unwrap(), "penting");
 }
 
-/// Tanda pengenal disk seperti dipakai pengaturan Recycle Bin: "{xxxxxxxx-...}".
+/// Recycle Bin menyala, tetapi barangnya lebih besar dari jatahnya. Biasanya Windows menghapusnya permanen.
+#[test]
+fn yang_terlalu_besar_tidak_hilang() {
+    let _turn = BIN.lock().unwrap_or_else(|e| e.into_inner());
+    let h = Home::new();
+    let file = target_now(&h.file("Downloads/besar.bin", 40 * MB, 1));
+    h.file("Downloads/folder/a.bin", 20 * MB, 1);
+    let folder = target_now(h.file("Downloads/folder/b.bin", 20 * MB, 1).parent().unwrap());
+    let targets = [file, folder];
+    let results = with_bin(&h, 0, 5, || targets.iter().map(|t| put(&h, t)).collect::<Vec<_>>());
+    for (t, r) in targets.iter().zip(results) {
+        println!("{} -> {r:?}", t.path.display());
+        let place = r.unwrap_or_else(|_| t.path.clone());
+        assert!(place.exists(), "{} hilang", t.path.display());
+    }
+}
+
+fn put(h: &Home, target: &Target) -> Result<PathBuf, String> {
+    move_one(&h.guard(), &SystemBin, &Apps::default(), target, None).map(|m| m.trashed).map_err(|e| e.to_string())
+}
+
+/// Menjalankan sesuatu dengan pengaturan Recycle Bin tertentu, lalu mengembalikannya seperti semula.
+fn with_bin<T>(h: &Home, off: u32, capacity: u32, run: impl FnOnce() -> T) -> T {
+    let place = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
+    let key = CURRENT_USER.create(format!(r"{place}\{}", volume_id(&h.home))).unwrap();
+    let settings = [("NukeOnDelete", off), ("MaxCapacity", capacity)];
+    let before = settings.map(|(name, _)| key.get_u32(name).ok());
+    for (name, value) in settings {
+        key.set_u32(name, value).unwrap();
+    }
+    let result = run();
+    for ((name, _), old) in settings.iter().zip(before) {
+        match old {
+            Some(v) => key.set_u32(name, v).unwrap(),
+            None => key.remove_value(name).unwrap(),
+        }
+    }
+    result
+}
+
 fn volume_id(path: &Path) -> String {
     let drive = &path.display().to_string()[..2];
     let out = std::process::Command::new("mountvol").args([&format!("{drive}\\"), "/L"]).output().unwrap();

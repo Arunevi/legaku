@@ -67,7 +67,7 @@ jobs:
       # Git Bash menyalakan hak cadangan yang menembus kunci folder, padahal aplikasi biasa tidak punya.
       - name: Tes
         shell: pwsh
-        run: cargo test -p legaku-core --no-fail-fast
+        run: cargo test -p legaku-core --no-fail-fast -- --show-output
       - name: Coba semua mesinnya di komputer sungguhan (hanya membaca)
         run: cargo run --release -p legaku-core --example saran
       - name: Ukur kecepatan
