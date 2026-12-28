@@ -26,6 +26,9 @@ impl Legaku {
     fn safe_card(&self, found: &Found, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let safe = found.total(Level::Safe);
         let empty = safe == 0;
+        let trash = found.in_trash();
+        // Setelah bersih-bersih, langkah yang tersisa adalah mengosongkan Tong Sampah.
+        let nudge = empty && trash >= 100_000_000;
         div()
             .rounded(px(14.))
             .bg(t.accent_soft)
@@ -43,7 +46,11 @@ impl Legaku {
                     .gap(px(3.))
                     .map(|d| {
                         if empty {
-                            d.child(div().text_size(px(18.)).font_weight(FontWeight::BOLD).child("Sudah lega"))
+                            d.child(div().text_size(px(18.)).font_weight(FontWeight::BOLD).child(if nudge {
+                                format!("Tong Sampah berisi {}", fmt::bytes(trash))
+                            } else {
+                                "Sudah lega".into()
+                            }))
                         } else {
                             d.child(
                                 div()
@@ -55,12 +62,21 @@ impl Legaku {
                             )
                         }
                     })
-                    .child(div().line_height(px(19.)).text_color(t.text2).child(if empty {
+                    .child(div().line_height(px(19.)).text_color(t.text2).child(if nudge {
+                        "Ruangnya baru lega setelah Tong Sampah dikosongkan. Lihat dulu isinya, lalu kosongkan lewat Finder."
+                    } else if empty {
                         "Tidak ada berkas sementara yang cukup besar untuk dibersihkan."
                     } else {
                         "Berkas sementara yang dibuat ulang sendiri oleh aplikasinya. Data dan pengaturanmu tidak ikut."
                     })),
             )
+            .when(nudge, |d| {
+                d.child(
+                    button("buka-sampah", "Buka Tong Sampah", None, Look::Primary, true, t)
+                        .h(px(38.))
+                        .on_click(cx.listener(|this, _, _, _| this.open_trash())),
+                )
+            })
             .when(!empty, |d| {
                 d.child(
                     button("lihat-aman", "Lihat dan bersihkan", None, Look::Primary, true, t)

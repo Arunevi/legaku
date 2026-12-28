@@ -8,7 +8,7 @@ use legaku_core::disk::Disk;
 use legaku_core::guard::{Guard, Refusal, Target};
 use legaku_core::history::History;
 use legaku_core::overview::{self, Part};
-use legaku_core::rules::{Context as Rules, Level, Suggestion, suggest};
+use legaku_core::rules::{Category, Context as Rules, Level, Suggestion, suggest};
 use legaku_core::scan::{Progress, scan};
 use legaku_core::system::{self, Apps};
 use legaku_core::trash::move_one;
@@ -69,6 +69,8 @@ pub struct Found {
     pub parts: [(Part, u64); 6],
     pub biggest: Vec<NodeId>,
     pub at: i64,
+    /// Yang dipindahkan ke Tong Sampah sejak dipindai.
+    pub moved: u64,
     names: RefCell<HashMap<String, Option<String>>>,
     /// Ikon asli aplikasi pemilik cache, kalau aplikasinya terpasang.
     icons: HashMap<String, Option<Arc<Image>>>,
@@ -83,6 +85,7 @@ impl Found {
             parts: Part::ALL.map(|p| (p, 0)),
             biggest: Vec::new(),
             at: now(),
+            moved: 0,
             names: RefCell::default(),
             icons: HashMap::new(),
         };
@@ -114,6 +117,10 @@ impl Found {
 
     pub fn of(&self, level: Level) -> impl Iterator<Item = &Suggestion> {
         self.suggestions.iter().filter(move |s| s.level == level)
+    }
+    /// Perkiraan isi Tong Sampah saat ini.
+    pub fn in_trash(&self) -> u64 {
+        self.suggestions.iter().filter(|s| s.category == Category::Trash).map(|s| s.size).sum::<u64>() + self.moved
     }
     pub fn total(&self, level: Level) -> u64 {
         self.of(level).map(|s| s.size).sum()
@@ -411,6 +418,7 @@ impl Legaku {
                             let saved = this.update(cx, |this, _| {
                                 if let Some(found) = &mut this.found {
                                     found.tree.mark_removed(node);
+                                    found.moved += moved.target.size;
                                 }
                                 this.history.add(&title, &moved, now()).is_ok()
                             });
@@ -449,8 +457,12 @@ impl Legaku {
     }
 
     pub fn restore(&mut self, index: usize, cx: &mut Context<Self>) {
+        let size = self.history.records().get(index).map_or(0, |r| r.size);
         match self.history.restore(index) {
             Ok(path) => {
+                if let Some(found) = &mut self.found {
+                    found.moved = found.moved.saturating_sub(size);
+                }
                 if let Some(found) = &mut self.found
                     && let Some(id) = found.tree.find(&path)
                 {
