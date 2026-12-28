@@ -14,15 +14,23 @@ Aplikasi Mac untuk melihat apa yang memenuhi penyimpanan, lengkap dengan saran a
 
 Legaku tidak pernah menghapus permanen. Semuanya masuk ke Tong Sampah dulu.
 
+## Memasang
+
+1. Unduh berkas `.dmg` dari [halaman rilis](https://github.com/Arunevi/legaku/releases/latest), buka, lalu seret Legaku ke Applications.
+2. Saat pertama dibuka, macOS akan menahannya karena aplikasinya belum memakai sertifikat Apple Developer. Buka **Pengaturan Sistem > Privasi & Keamanan**, lalu pilih **Tetap Buka** (Open Anyway).
+3. Ikuti petunjuk Akses Disk Penuh di layar pertama. Izin ini mungkin perlu diberikan lagi setelah memasang versi baru.
+
+Butuh Mac dengan Apple Silicon (M1 ke atas) dan macOS 13 ke atas.
+
 ## Merakit sendiri
 
-Butuh Mac dengan macOS 13 ke atas, Xcode, dan Rust.
+Butuh Mac, Xcode, dan Rust.
 
 ```sh
 ./scripts/rakit.sh
 ```
 
-Hasilnya ada di folder `dist`. Aplikasinya belum memakai sertifikat Apple Developer, jadi saat pertama dibuka macOS akan menahannya. Buka **Pengaturan Sistem > Privasi & Keamanan**, lalu pilih **Tetap Buka**.
+Hasilnya ada di folder `dist`.
 
 Tes mesinnya:
 

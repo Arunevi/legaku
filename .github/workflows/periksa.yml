@@ -1,5 +1,7 @@
 name: Periksa
 
+# Setiap dorongan dites di Mac dan Windows sungguhan. Tambahan yang hanya jalan kalau diminta lewat
+# pesan commit: [ukur] membandingkan kecepatan, [gambar] menyimpan gambar tampilan ke docs/gambar.
 on:
   push:
     branches: [main, "dev/**"]
@@ -12,63 +14,94 @@ concurrency:
   group: periksa-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  mesin:
-    name: Tes mesin (${{ matrix.nama }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { nama: Mac, os: macos-15 }
-          - { nama: Windows, os: windows-2025 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - name: Tes
-        run: cargo test -p legaku-core --no-fail-fast
-      - name: Coba semua mesinnya di komputer sungguhan (hanya membaca)
-        run: cargo run --release -p legaku-core --example saran
+defaults:
+  run:
+    shell: bash
 
-  kecepatan:
-    name: Kecepatan (${{ matrix.nama }})
-    if: contains(github.event.head_commit.message, '[ukur]')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { nama: Mac, os: macos-15, folder: /System/Volumes/Data }
-          - { nama: Windows, os: windows-2025, folder: 'C:\' }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+jobs:
+  mac:
+    name: Mac
+    # Cabang di repo ini sudah dites lewat dorongannya, jadi PR hanya untuk kiriman dari luar.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Rakit versi ini dan versi 0.1.0
-        run: |
-          cargo build --release -p legaku-core --example ukur
-          mkdir -p "$RUNNER_TEMP/banding"
-          cp target/release/examples/ukur* "$RUNNER_TEMP/banding/"
-          if [ "$RUNNER_OS" = macOS ]; then
-            git worktree add "$RUNNER_TEMP/lama" 4a9e739
-            (cd "$RUNNER_TEMP/lama" && cargo build --release -p legaku-core --example ukur --target-dir "$RUNNER_TEMP/lama-target")
-          fi
-      - name: Ukur bergantian di folder yang sama
-        run: |
-          baru="$RUNNER_TEMP/banding/ukur"
-          for putaran in 1 2 3; do
-            echo "== putaran $putaran"
-            if [ "$RUNNER_OS" = macOS ]; then
-              echo "versi 0.1.0"; "$RUNNER_TEMP/lama-target/release/examples/ukur" '${{ matrix.folder }}' | grep -v ' du:'
-            else
-              echo "cara biasa"; "$baru" --biasa '${{ matrix.folder }}'
-            fi
-            echo "versi ini"; "$baru" '${{ matrix.folder }}'
-          done
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-
+      - name: Tes
+        run: cargo test -p legaku-core --no-fail-fast
+      - name: Coba semua mesinnya di komputer sungguhan (hanya membaca)
+        run: cargo run --release -p legaku-core --example saran
+      - name: Rakit
+        run: ./scripts/rakit.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Legaku-Mac
+          path: dist/*.dmg
+      - name: Buka dan ambil gambarnya dengan data contoh
+        run: ./scripts/gambar.sh docs/gambar
+      - name: Simpan gambar
+        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
+        run: ./scripts/simpan-gambar.sh Mac
+      - name: Ukur kecepatan
+        if: contains(github.event.head_commit.message, '[ukur]')
+        run: ./scripts/ukur.sh
+
+  mesin-windows:
+    name: Mesin Windows
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tes
+        run: cargo test -p legaku-core --no-fail-fast
+      - name: Coba semua mesinnya di komputer sungguhan (hanya membaca)
+        run: cargo run --release -p legaku-core --example saran
+      - name: Ukur kecepatan
+        if: contains(github.event.head_commit.message, '[ukur]')
+        run: ./scripts/ukur.sh
+
+  aplikasi-windows:
+    name: Aplikasi Windows
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-
+      - name: Rakit
+        run: ./scripts/rakit-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Legaku-Windows
+          path: dist/*.exe
+      - name: Pasang, buka, lalu copot
+        shell: pwsh
+        run: ./scripts/coba-pemasang.ps1 (Get-Item dist/*.exe).FullName
+      - name: Ambil gambarnya dengan data contoh
+        shell: pwsh
+        run: ./scripts/gambar-windows.ps1 target/release/legaku.exe docs/gambar
+      - name: Simpan gambar
+        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
+        run: ./scripts/simpan-gambar.sh Windows

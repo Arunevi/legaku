@@ -1157,11 +1157,11 @@ impl How {
 
     /// Kalau yang ini gagal, sisanya tidak dilanjutkan.
     fn required(&self) -> bool {
-        #[cfg(not(windows))]
-        if matches!(self, How::App { .. }) {
-            return true;
+        match self {
+            #[cfg(not(windows))]
+            How::App { .. } => true,
+            _ => false,
         }
-        false
     }
 }
 

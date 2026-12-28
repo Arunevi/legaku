@@ -37,7 +37,8 @@ impl Legaku {
                         State::Restored => ("Sudah dikembalikan", t.accent),
                         State::Emptied => ("Sudah dikosongkan", t.text3),
                     };
-                    let row = div()
+
+                    div()
                         .id(("riwayat-baris", i))
                         .flex()
                         .items_center()
@@ -59,8 +60,7 @@ impl Legaku {
                         .child(div().w(px(124.)).flex_none().flex().justify_end().when(state == State::InTrash, |d| {
                             d.child(button(("kembalikan", i), "Kembalikan", Some("undo-2"), Look::Normal, true, &t).h(px(28.)).on_click(cx.listener(move |this, _, _, cx| this.restore(i, cx))))
                         }))
-                        .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.record_menu(i, e.position, cx)));
-                    row
+                        .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.record_menu(i, e.position, cx)))
                 })))
             })
     }
