@@ -136,8 +136,10 @@ impl Builder<'_, '_> {
     /// Menyaring tempat yang tidak boleh disentuh, lalu menyimpan usulannya kalau cukup besar.
     fn add(&mut self, draft: Draft, nodes: impl IntoIterator<Item = NodeId>) {
         let tree = self.cx.tree;
-        let nodes: Vec<NodeId> =
-            nodes.into_iter().filter(|&n| tree.node(n).size > 0 && self.cx.guard.check_tree(tree, n).is_ok()).collect();
+        let nodes: Vec<NodeId> = nodes
+            .into_iter()
+            .filter(|&n| tree.node(n).size > 0 && !tree.node(n).has(flag::REMOVED) && self.cx.guard.check_tree(tree, n).is_ok())
+            .collect();
         let targets: Vec<Target> = nodes.iter().map(|&n| Target::from_tree(tree, n)).collect();
         let size: u64 = targets.iter().map(|t| t.size).sum();
         let min = if draft.level == Level::Safe { MIN_SAFE } else { MIN_REVIEW };

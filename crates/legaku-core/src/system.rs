@@ -58,6 +58,32 @@ pub fn installed_name(_: &str) -> Option<String> {
     None
 }
 
+/// Ikon asli sebuah aplikasi terpasang sebagai PNG.
+#[cfg(target_os = "macos")]
+pub fn app_icon(bundle_id: &str) -> Option<Vec<u8>> {
+    use objc2::AnyThread;
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
+    use objc2_foundation::{NSDictionary, NSRect, NSSize, NSString};
+    objc2::rc::autoreleasepool(|_| {
+        let space = NSWorkspace::sharedWorkspace();
+        let url = space.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
+        let image = space.iconForFile(&*url.path()?);
+        // Dua kali ukuran tampil, supaya tajam di layar Retina.
+        let mut wanted = NSRect::new(Default::default(), NSSize::new(72.0, 72.0));
+        // SAFETY: penunjuk ke `wanted` hidup selama panggilan.
+        let picture = unsafe { image.CGImageForProposedRect_context_hints(&mut wanted, None, None) }?;
+        let bitmap = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &picture);
+        // SAFETY: kamus kosong selalu sah.
+        let png = unsafe { bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
+        Some(png.to_vec())
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn app_icon(_: &str) -> Option<Vec<u8>> {
+    None
+}
+
 /// Apakah Akses Disk Penuh sudah diberikan. Berkas ini hanya bisa dibuka dengan izin itu.
 #[cfg(target_os = "macos")]
 pub fn has_full_disk_access() -> bool {

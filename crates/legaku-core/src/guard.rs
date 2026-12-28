@@ -37,6 +37,8 @@ pub enum Refusal {
     MainFolder,
     /// Data atau pengaturan aplikasi.
     AppData,
+    /// Sudah berada di Tong Sampah.
+    InTrash,
     /// Kunci, sandi, dan sejenisnya.
     Secret,
     /// Bagian dalam sebuah paket, misalnya perpustakaan foto atau aplikasi.
@@ -60,6 +62,7 @@ impl fmt::Display for Refusal {
             Self::OutsideHome => "Ini di luar folder pribadimu dan bisa dipakai sistem.",
             Self::MainFolder => "Ini folder utama Mac. Isinya boleh dipilih satu per satu, foldernya jangan.",
             Self::AppData => "Ini data atau pengaturan aplikasi. Kalau hilang, aplikasinya bisa rusak.",
+            Self::InTrash => "Ini sudah di Tong Sampah. Kosongkan lewat Finder kalau sudah yakin.",
             Self::Secret => "Ini berisi kunci atau sandi, jadi selalu dilindungi.",
             Self::InsidePackage => "Ini bagian dalam sebuah paket. Mengambil sebagian isinya bisa merusak semuanya.",
             Self::Library => "Ini perpustakaan foto, musik, atau video. Kelola lewat aplikasinya.",
@@ -183,6 +186,9 @@ impl Guard {
                 && (3..=4).contains(&inner.len())
                 && APP_CACHE_NAMES.iter().any(|n| inner[inner.len() - 1] == *n);
             return if known || app_cache { Ok(()) } else { Err(Refusal::AppData) };
+        }
+        if first.eq_ignore_ascii_case(".Trash") {
+            return Err(Refusal::InTrash);
         }
         if first.as_encoded_bytes().starts_with(b".") {
             return if HIDDEN_ALLOWED.iter().any(|p| matches(p, &parts)) { Ok(()) } else { Err(Refusal::AppData) };

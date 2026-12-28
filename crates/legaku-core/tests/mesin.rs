@@ -233,9 +233,11 @@ fn tempat_yang_selalu_ditolak() {
         ".cache",
         ".cargo",
         ".ollama/models",
-        ".Trash/x",
     ] {
         assert_eq!(home(p), Err(Refusal::AppData), "{p}");
+    }
+    for p in [".Trash", ".Trash/x"] {
+        assert_eq!(home(p), Err(Refusal::InTrash), "{p}");
     }
     for p in [".ssh", ".ssh/id_ed25519", ".gnupg/x", "Library/Keychains/login.keychain-db", "Projects/a/.aws/credentials", ".SSH/id"] {
         assert_eq!(home(p), Err(Refusal::Secret), "{p}");
@@ -575,4 +577,18 @@ mod mac {
         std::process::Command::new("chflags").arg("nouchg").arg(&p).status().unwrap();
         assert_eq!(result, Err(Refusal::Locked));
     }
+}
+
+#[test]
+fn gambaran_besar_pas_dengan_isi_disk() {
+    use legaku_core::{disk::Disk, overview};
+    let h = Home::new();
+    sample::home(&h.home, 5).unwrap();
+    let tree = h.scan();
+    let disk = Disk { total: 100_000 * MB, free: 40_000 * MB, purgeable: 0 };
+    let parts = overview::parts(&tree, &h.home, &disk);
+    assert_eq!(parts.iter().map(|p| p.1).sum::<u64>(), disk.used());
+    let biggest = overview::biggest_folders(&tree, &h.home, 5);
+    assert_eq!(biggest.len(), 5);
+    assert!(Disk::read(&h.home).unwrap().total > 0);
 }
