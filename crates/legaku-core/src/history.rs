@@ -70,11 +70,13 @@ impl History {
 
     pub fn state(record: &Record) -> State {
         if record.restored {
-            State::Restored
-        } else if fs::symlink_metadata(&record.trashed).is_ok_and(|m| m.ino() == record.inode) {
-            State::InTrash
-        } else {
-            State::Emptied
+            return State::Restored;
+        }
+        match fs::symlink_metadata(&record.trashed) {
+            Ok(m) if m.ino() == record.inode => State::InTrash,
+            // Tanpa izin penuh, macOS bisa menolak mengintip Tong Sampah. Itu bukan berarti kosong.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => State::InTrash,
+            _ => State::Emptied,
         }
     }
 

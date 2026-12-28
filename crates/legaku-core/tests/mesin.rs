@@ -420,6 +420,21 @@ fn aplikasi_terbuka_menahan_cache() {
 }
 
 #[test]
+fn mengenali_aplikasi_terbuka() {
+    let app = |bundle_id: &str, name: &str| RunningApp { bundle_id: bundle_id.into(), name: name.into() };
+    let apps = Apps(vec![
+        app("com.jetbrains.intellij", "IntelliJ IDEA"),
+        app("com.adobe.Photoshop", "Adobe Photoshop 2026"),
+        app("com.apple.archiveutility", "Archive Utility"),
+    ]);
+    assert_eq!(apps.running("com.jetbrains.").as_deref(), Some("IntelliJ IDEA"));
+    assert_eq!(apps.running("Adobe").as_deref(), Some("Adobe Photoshop 2026"));
+    assert_eq!(apps.running("COM.ADOBE.photoshop").as_deref(), Some("Adobe Photoshop 2026"));
+    assert_eq!(apps.running("Arc"), None);
+    assert_eq!(apps.running("com.adobe"), None);
+}
+
+#[test]
 fn rename_tidak_menimpa() {
     let h = Home::new();
     let (a, b) = (h.file("a", 10, 1), h.file("b", 20, 1));

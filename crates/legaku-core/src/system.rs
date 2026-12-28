@@ -13,12 +13,23 @@ pub struct RunningApp {
 pub struct Apps(pub Vec<RunningApp>);
 
 impl Apps {
-    /// Nama aplikasi kalau sedang terbuka. `owner` boleh bundle ID atau nama aplikasi.
+    /// Nama aplikasi kalau sedang terbuka. `owner` boleh berupa bundle ID, awalan bundle ID yang
+    /// diakhiri titik, atau nama folder aplikasinya. Kalau ragu lebih baik dianggap terbuka,
+    /// karena akibatnya hanya cache-nya tidak ikut dibersihkan.
     pub fn running(&self, owner: &str) -> Option<String> {
-        self.0
-            .iter()
-            .find(|a| a.bundle_id.eq_ignore_ascii_case(owner) || a.name.eq_ignore_ascii_case(owner))
-            .map(|a| if a.name.is_empty() { owner.to_owned() } else { a.name.clone() })
+        let owner = owner.to_lowercase();
+        let matches = |a: &&RunningApp| {
+            let (id, name) = (a.bundle_id.to_lowercase(), a.name.to_lowercase());
+            if owner.ends_with('.') {
+                id.starts_with(&owner)
+            } else if owner.contains('.') {
+                id == owner
+            } else {
+                // "Adobe" cocok dengan "Adobe Photoshop", tetapi "Arc" tidak cocok dengan "Archive Utility".
+                name == owner || name.strip_prefix(&owner).is_some_and(|rest| rest.starts_with(' '))
+            }
+        };
+        self.0.iter().find(matches).map(|a| if a.name.is_empty() { owner.clone() } else { a.name.clone() })
     }
 
     #[cfg(target_os = "macos")]

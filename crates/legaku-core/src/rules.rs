@@ -208,7 +208,7 @@ const KNOWN_APPS: &[(&str, &str, &str)] = &[
     ("com.hnc.Discord", "Discord", "com.hnc.Discord"),
     ("com.spotify.client", "Spotify", "com.spotify.client"),
     ("com.apple.dt.Xcode", "Xcode", "com.apple.dt.Xcode"),
-    ("JetBrains", "JetBrains", "JetBrains"),
+    ("JetBrains", "JetBrains", "com.jetbrains."),
     ("us.zoom.xos", "Zoom", "us.zoom.xos"),
     ("Figma", "Figma", "com.figma.Desktop"),
     ("Notion", "Notion", "notion.id"),
