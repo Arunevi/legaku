@@ -9,9 +9,10 @@ git add docs/gambar
 [ "${UJI:-}" = true ] || git reset -q -- docs/gambar/uji
 git diff --cached --quiet && exit 0
 git commit -qm "Perbarui gambar tampilan $1"
+# Kalau dorongan lain juga menyimpan gambar yang sama, yang terbaru dipakai.
 for _ in 1 2 3; do
   git checkout -q -- .
-  git pull -q --rebase && git push -q && exit 0
+  git pull -q --rebase -X theirs && git push -q && exit 0
   sleep 5
 done
 exit 1
