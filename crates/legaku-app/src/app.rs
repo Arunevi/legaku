@@ -440,6 +440,9 @@ impl Legaku {
         if matches!(self.copies, Copies::Idle) && self.screen == Screen::Copies && self.config.demo {
             self.find_copies(None, cx);
         }
+        if self.config.demo {
+            self.open_sample(cx);
+        }
         cx.notify();
     }
 

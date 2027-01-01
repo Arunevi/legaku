@@ -4,6 +4,7 @@
 mod app;
 mod assets;
 mod config;
+mod contoh;
 mod found;
 mod menu;
 mod motion;
@@ -108,7 +109,7 @@ fn main() {
             Menu::new("Jendela").items([MenuItem::action("Tutup jendela", CloseWindow)]),
         ]);
 
-        let bounds = Bounds::centered(None, size(px(1120.), px(760.)), cx);
+        let bounds = Bounds::centered(None, forced_size().unwrap_or(size(px(1120.), px(760.))), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(920.), px(620.))),
@@ -164,4 +165,11 @@ fn forced_theme() -> Option<Theme> {
         "terang" => Some(Theme::light()),
         _ => None,
     }
+}
+
+/// Hanya untuk mengambil gambar tampilan di ukuran lain, misalnya `LEGAKU_UKURAN=920x620`.
+fn forced_size() -> Option<Size<Pixels>> {
+    let wanted = std::env::var("LEGAKU_UKURAN").ok()?;
+    let (w, h) = wanted.split_once('x')?;
+    Some(size(px(w.parse().ok()?), px(h.parse().ok()?)))
 }

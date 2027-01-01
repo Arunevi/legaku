@@ -1,7 +1,8 @@
 name: Periksa
 
 # Setiap dorongan dites di Mac dan Windows sungguhan. Tambahan yang hanya jalan kalau diminta lewat
-# pesan commit: [ukur] atau [ukur mac] membandingkan kecepatan, [gambar] menyimpan gambar tampilan ke docs/gambar.
+# pesan commit: [ukur] atau [ukur mac] membandingkan kecepatan, [gambar] menyimpan gambar tampilan ke docs/gambar,
+# dan [gambar uji] juga menyimpan gambar keadaan yang jarang muncul ke docs/gambar/uji.
 on:
   push:
     branches: [main, "dev/**"]
@@ -49,7 +50,9 @@ jobs:
       - name: Buka dan ambil gambarnya dengan data contoh
         run: ./scripts/gambar.sh docs/gambar
       - name: Simpan gambar
-        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
+        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar')
+        env:
+          UJI: ${{ contains(github.event.head_commit.message, '[gambar uji]') }}
         run: ./scripts/simpan-gambar.sh Mac
 
   kecepatan-mac:
@@ -113,5 +116,7 @@ jobs:
         shell: pwsh
         run: ./scripts/gambar-windows.ps1 target/release/legaku.exe docs/gambar
       - name: Simpan gambar
-        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar]')
+        if: startsWith(github.ref, 'refs/heads/dev/') && contains(github.event.head_commit.message, '[gambar')
+        env:
+          UJI: ${{ contains(github.event.head_commit.message, '[gambar uji]') }}
         run: ./scripts/simpan-gambar.sh Windows

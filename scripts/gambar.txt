@@ -1,0 +1,27 @@
+# sistem|warna|layar|keadaan|ukuran jendela|nama gambar
+# Keadaan yang tersedia ada di crates/legaku-app/src/contoh.rs. Ukuran 920x620 adalah jendela terkecil.
+semua|terang|ringkasan|||terang-ringkasan
+mac|gelap|ringkasan|||gelap-ringkasan
+semua|terang|bersihkan|||terang-bersihkan
+semua|gelap|jelajahi|||gelap-jelajahi
+semua|terang|berkas kembar|||terang-berkas-kembar
+semua|terang|copot aplikasi|||terang-copot-aplikasi
+semua|gelap|yang bertambah|||gelap-yang-bertambah
+semua|gelap|bersihkan|pindah||uji/pindah
+semua|terang|bersihkan|pindah|920x620|uji/pindah-kecil
+semua|gelap|bersihkan|pindah banyak|920x620|uji/pindah-banyak
+semua|terang|ringkasan|pindah satu|920x620|uji/pindah-nama-panjang
+semua|gelap|copot aplikasi|copot|920x620|uji/copot
+semua|terang|copot aplikasi|menunggu|920x620|uji/menunggu
+semua|gelap|ringkasan|selesai|920x620|uji/selesai
+semua|terang|ringkasan|pita|920x620|uji/pita-izin
+mac|terang|ringkasan|izin|920x620|uji/izin-pertama
+semua|terang|bersihkan|langkah|920x620|uji/langkah
+semua|gelap|bersihkan|terbuka|920x620|uji/aplikasi-terbuka
+semua|gelap|jelajahi|ditolak|920x620|uji/ditolak
+windows|terang|jelajahi|petunjuk|920x620|uji/petunjuk
+semua|terang|jelajahi|menu|920x620|uji/menu
+semua|terang|ringkasan|kabar|920x620|uji/kabar
+semua|terang|riwayat|riwayat|920x620|uji/riwayat
+semua|terang|berkas kembar||920x620|uji/berkas-kembar
+semua|gelap|yang bertambah||920x620|uji/yang-bertambah

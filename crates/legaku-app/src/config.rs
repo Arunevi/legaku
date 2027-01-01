@@ -7,6 +7,10 @@ use legaku_core::trash::{Bin, FolderBin};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Nama berkas yang panjang di mode contoh, untuk memastikan tampilannya tetap rapi.
+pub const LONG_NAME: &str =
+    "Rekaman layar rapat mingguan tim produk dan pemasaran bersama semua cabang, 14 Desember 2026 pukul 09.30 (salinan terakhir).mov";
+
 #[derive(Clone)]
 pub struct Config {
     pub home: PathBuf,
@@ -50,7 +54,7 @@ impl Config {
         let home = root.join("rumah");
         let config = Self {
             scan: Options::new(&home),
-            bin: Arc::new(FolderBin(home.join(if cfg!(windows) { "$Recycle.Bin" } else { ".Trash" }))),
+            bin: Arc::new(FolderBin(demo_bin(&home))),
             data: root.join("data"),
             home: home.clone(),
             demo: true,
@@ -58,11 +62,18 @@ impl Config {
         if !home.exists() {
             let percent = std::env::var("LEGAKU_PERSEN").ok().and_then(|p| p.parse().ok()).unwrap_or(25);
             legaku_core::sample::home(&home, percent)?;
+            legaku_core::sample::file(&config.long_named(), 60_000_000, 20)?;
             legaku_core::sample::trail(&home, &config.trail(), crate::app::now())?;
         }
         Ok(config)
     }
 
+    pub fn long_named(&self) -> PathBuf {
+        self.home.join("Documents").join("Nama panjang").join(LONG_NAME)
+    }
+    pub fn demo_bin(&self) -> PathBuf {
+        demo_bin(&self.home)
+    }
     pub fn history(&self) -> PathBuf {
         self.data.join("riwayat.jsonl")
     }
@@ -96,4 +107,9 @@ impl Config {
         }
         legaku_core::system::has_full_disk_access()
     }
+}
+
+/// Tong Sampah buatan di mode contoh.
+fn demo_bin(home: &Path) -> PathBuf {
+    home.join(if cfg!(windows) { "$Recycle.Bin" } else { ".Trash" })
 }
