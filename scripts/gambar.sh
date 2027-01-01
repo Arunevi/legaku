@@ -23,7 +23,7 @@ while IFS='|' read -r sistem warna layar keadaan ukuran nama; do
     jendela=$("$kerja/jendela" $pid 2>/dev/null) && break
     sleep 0.5
   done
-  sleep 4
+  sleep 5
   echo "$nama: $(ps -o rss=,time= -p $pid)"
   cat "$kerja/galat.log"
   if [ -z "$jendela" ]; then

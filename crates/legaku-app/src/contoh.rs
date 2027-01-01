@@ -19,8 +19,14 @@ impl Legaku {
     pub fn open_sample(&self, cx: &mut Context<Self>) {
         let Ok(name) = std::env::var("LEGAKU_KEADAAN") else { return };
         cx.spawn(async move |this, cx| {
-            // Daftar aplikasi dibaca menyusul setelah pemindaian.
-            cx.background_executor().timer(Duration::from_millis(1200)).await;
+            // Daftar aplikasi dibaca menyusul setelah pemindaian, dan lamanya tidak tentu.
+            for _ in 0..30 {
+                cx.background_executor().timer(Duration::from_millis(300)).await;
+                if this.read_with(cx, |this, _| this.apps.is_some()).unwrap_or(true) {
+                    break;
+                }
+            }
+            cx.background_executor().timer(Duration::from_millis(600)).await;
             this.update(cx, |this, cx| {
                 this.show_sample(&name, cx);
                 cx.notify();
