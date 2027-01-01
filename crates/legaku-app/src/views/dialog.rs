@@ -68,7 +68,7 @@ impl Legaku {
     ) -> AnyElement {
         stack()
             .child(title_text(title.to_owned()))
-            .child(note(text.to_owned(), t))
+            .child(note(text.to_owned(), t).flex_none())
             .when(items.len() > 1, |d| {
                 d.child(
                     div().id("daftar").max_h(px(230.)).overflow_y_scroll().rounded(px(10.)).border_1().border_color(t.border).py(px(4.)).children(items.iter().map(|i| {
@@ -80,12 +80,13 @@ impl Legaku {
                 d.child(
                     div()
                         .flex()
+                        .flex_none()
                         .gap(px(10.))
                         .p(px(12.))
                         .rounded(px(10.))
                         .bg(t.warn_soft)
-                        .child(icon("cloud", 17., t.warn))
-                        .child(div().flex_1().line_height(px(19.)).child("Folder Desktop dan Dokumenmu ikut tersimpan di iCloud. Yang dipindahkan dari sana juga hilang dari perangkatmu yang lain.")),
+                        .child(icon("cloud", 17., t.warn).mt(px(1.)))
+                        .child(div().flex_1().min_w_0().line_height(px(19.)).child("Folder Desktop dan Dokumenmu ikut tersimpan di iCloud. Yang dipindahkan dari sana juga hilang dari perangkatmu yang lain.")),
                 )
             })
             .child(
@@ -107,7 +108,7 @@ impl Legaku {
         };
         stack()
             .child(
-                div().flex().items_center().gap(px(14.)).child(picture).child(
+                div().flex().flex_none().items_center().gap(px(14.)).child(picture).child(
                     div()
                         .flex_1()
                         .min_w_0()
@@ -115,14 +116,17 @@ impl Legaku {
                         .child(note(format!("Aplikasinya {}, datanya {}.", fmt::bytes(app.size), fmt::bytes(data)), &t)),
                 ),
             )
-            .child(note(
-                if cfg!(windows) {
-                    "Jendela pencopot resminya akan terbuka. Setelah selesai, data yang dicentang di bawah masuk Recycle Bin."
-                } else {
-                    "Aplikasi dan data yang dicentang masuk Tong Sampah, jadi masih bisa dikembalikan dari Riwayat."
-                },
-                &t,
-            ))
+            .child(
+                note(
+                    if cfg!(windows) {
+                        "Jendela pencopot resminya akan terbuka. Setelah selesai, data yang dicentang di bawah masuk Recycle Bin."
+                    } else {
+                        "Aplikasi dan data yang dicentang masuk Tong Sampah, jadi masih bisa dikembalikan dari Riwayat."
+                    },
+                    &t,
+                )
+                .flex_none(),
+            )
             .when(!app.leftovers.is_empty(), |d| {
                 d.child(
                     div()
@@ -173,6 +177,7 @@ impl Legaku {
             .when(unsure, |d| {
                 d.child(
                     note("Yang hanya cocok namanya bisa saja milik aplikasi lain, jadi tidak kucentang.", &t)
+                        .flex_none()
                         .text_size(px(12.))
                         .text_color(t.warn),
                 )
@@ -208,7 +213,9 @@ impl Legaku {
                 "Tidak ada yang dipindahkan".into()
             }))
             .when(any, |d| {
-                d.child(note(fill("Ruangnya baru benar-benar lega setelah {sampah} dikosongkan. Lihat dulu isinya kalau ragu."), t))
+                d.child(
+                    note(fill("Ruangnya baru benar-benar lega setelah {sampah} dikosongkan. Lihat dulu isinya kalau ragu."), t).flex_none(),
+                )
             })
             .when(!report.failed.is_empty(), |d| {
                 d.child(
@@ -231,7 +238,9 @@ impl Legaku {
                 )
             })
             .when(report.history_error, |d| {
-                d.child(note(fill("Riwayatnya gagal disimpan ke disk. Barangnya tetap ada di {sampah}."), t).text_color(t.danger))
+                d.child(
+                    note(fill("Riwayatnya gagal disimpan ke disk. Barangnya tetap ada di {sampah}."), t).flex_none().text_color(t.danger),
+                )
             })
             .child(
                 actions()
@@ -284,7 +293,7 @@ fn waiting_body(name: &str, t: &Theme, cx: &mut Context<Legaku>) -> AnyElement {
                 .items_center()
                 .gap(px(12.))
                 .child(motion::spinner(22., t.accent))
-                .child(title_text(format!("Menunggu {name} dicopot"))),
+                .child(title_text(format!("Menunggu {name} dicopot")).flex_1().min_w_0()),
         )
         .child(note("Ikuti langkah di jendela pencopotnya. Setelah selesai, Legaku melanjutkan sendiri ke data yang ditinggalkannya.", t))
         .child(
@@ -296,14 +305,16 @@ fn waiting_body(name: &str, t: &Theme, cx: &mut Context<Legaku>) -> AnyElement {
         .into_any_element()
 }
 
+/// Isi dialog dari atas ke bawah. Kalau jendelanya pendek, yang menyusut hanya daftar yang bisa digulir;
+/// teks dan tombolnya memakai `flex_none` supaya tidak saling menimpa.
 fn stack() -> Div {
     div().flex().flex_col().gap(px(16.)).min_h_0()
 }
 
 fn title_text(text: String) -> Div {
-    div().text_size(px(18.)).line_height(px(25.)).font_weight(FontWeight::BOLD).child(text)
+    div().flex_none().text_size(px(18.)).line_height(px(25.)).font_weight(FontWeight::BOLD).child(text)
 }
 
 fn actions() -> Div {
-    div().flex().justify_end().gap(px(10.)).pt(px(4.))
+    div().flex().flex_none().justify_end().gap(px(10.)).pt(px(4.))
 }

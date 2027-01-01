@@ -215,7 +215,12 @@ impl Legaku {
                     .flex_col()
                     .gap(px(1.))
                     .child(div().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(s.title.clone()))
-                    .child(div().truncate().text_color(if s.running.is_some() { t.warn } else { t.text2 }).child(subtitle)),
+                    // Peringatannya ditulis utuh walaupun jadi dua baris.
+                    .child(if s.running.is_some() {
+                        div().text_color(t.warn).child(subtitle)
+                    } else {
+                        div().truncate().text_color(t.text2).child(subtitle)
+                    }),
             )
             .child(div().flex_none().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(fmt::bytes(s.size)))
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 15., t.text3))
@@ -287,7 +292,7 @@ impl Legaku {
                                         .font_weight(FontWeight::BOLD)
                                         .child((i + 1).to_string()),
                                 )
-                                .child(div().flex_1().line_height(px(20.)).child(step.clone()))
+                                .child(div().flex_1().min_w_0().line_height(px(20.)).child(step.clone()))
                         })),
                 )
             })

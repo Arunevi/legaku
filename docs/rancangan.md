@@ -70,3 +70,5 @@ LEGAKU_CONTOH=/tmp/contoh cargo run -p legaku
 ```
 
 Ini membuat folder rumah buatan (sekitar 8 GB) dan memakai folder biasa sebagai Tong Sampah. Tambahkan `LEGAKU_PERSEN=5` supaya lebih kecil.
+
+Dialog dan peringatan yang jarang muncul bisa dibuka dengan `LEGAKU_KEADAAN=pindah`, dan ukuran jendelanya diatur dengan `LEGAKU_UKURAN=920x620`. Daftar lengkapnya ada di `scripts/gambar.txt`. Pesan commit yang memuat `[gambar uji]` menyimpan gambar semuanya dari Mac dan Windows.

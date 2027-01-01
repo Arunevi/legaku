@@ -2675,7 +2675,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "legaku"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gpui",
@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "legaku-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "crossbeam-deque",

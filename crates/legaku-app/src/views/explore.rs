@@ -363,7 +363,7 @@ impl Legaku {
 
     fn selection_bar(&self, tree: &Tree, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = *t;
-        let bar = card(&t).flex_none().h(px(68.)).px(px(18.)).flex().items_center().gap(px(14.));
+        let bar = card(&t).flex_none().min_h(px(68.)).px(px(18.)).py(px(10.)).flex().items_center().gap(px(14.));
         let Some((id, allowed)) = &self.focus_node else {
             return bar
                 .child(icon("info", 17., t.text3))
@@ -378,9 +378,10 @@ impl Legaku {
         if n.mtime > 0 {
             about += &format!(", terakhir berubah {}", fmt::ago(n.mtime, now()));
         }
-        let (line, color) = match allowed {
-            Ok(()) => (about, t.text2),
-            Err(why) => (why.to_string(), t.warn),
+        // Alasan penolakan ditulis utuh walaupun jadi beberapa baris.
+        let line = match allowed {
+            Ok(()) => div().truncate().text_color(t.text2).child(about),
+            Err(why) => div().text_color(t.warn).child(why.to_string()),
         };
         bar.child(icon(node_icon(tree, id), 20., t.accent))
             .child(
@@ -388,7 +389,7 @@ impl Legaku {
                     .flex_1()
                     .min_w_0()
                     .child(div().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(shown_name(tree, id)))
-                    .child(div().truncate().text_color(color).child(line)),
+                    .child(line),
             )
             .child(
                 button("finder", format!("Lihat di {}", words::FILES), None, Look::Normal, true, &t)
@@ -505,6 +506,7 @@ impl Render for Tip {
         let t = *cx.global::<Theme>();
         div()
             .font_family(crate::FONT)
+            .max_w(px(380.))
             .px(px(10.))
             .py(px(7.))
             .rounded(px(8.))

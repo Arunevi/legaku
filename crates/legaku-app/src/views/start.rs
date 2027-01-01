@@ -34,7 +34,7 @@ impl Legaku {
                         .font_weight(FontWeight::BOLD)
                         .child(n),
                 )
-                .child(div().flex_1().text_size(px(14.)).line_height(px(20.)).child(text))
+                .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(px(20.)).child(text))
         };
         centered().child(
             div()
@@ -160,7 +160,7 @@ impl Legaku {
                 .bg(t.warn_soft)
                 .child(icon("lock", 18., t.warn))
                 .child(
-                    div().flex_1().line_height(px(19.)).child(
+                    div().flex_1().min_w_0().line_height(px(19.)).child(
                         "Sebagian folder belum terlihat, jadi angkanya belum lengkap. Beri Akses Disk Penuh supaya semuanya terhitung.",
                     ),
                 )
